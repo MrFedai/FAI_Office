@@ -16,7 +16,12 @@ class PdfApiTest {
         assertTrue(text.startsWith("%PDF-1.4\n"))
         val xref = text.substringAfter("startxref\n").substringBefore("\n").toInt()
         assertTrue(text.startsWith("xref\n", xref))
-        val entries = text.substring(xref).lines().drop(3).take(5)
+        val entries =
+            text
+                .substring(xref)
+                .lines()
+                .drop(3)
+                .take(5)
         entries.forEachIndexed { i, entry ->
             assertTrue(text.startsWith("${i + 1} 0 obj", entry.take(10).toInt()), "object ${i + 1} offset")
         }
