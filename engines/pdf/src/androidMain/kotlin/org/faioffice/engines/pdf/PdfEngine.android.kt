@@ -4,13 +4,15 @@
 package org.faioffice.engines.pdf
 
 /**
- * Android: libpdfium.so and the bridge libfaipdf.so from the APK's arm64-v8a libraries. They are packaged in P4.1b;
- * until then (and in host tests) loading fails and the engine answers [PdfError.NotAvailable].
+ * Android: libpdfium.so and the bridge libfaipdf.so from the APK's arm64-v8a libraries (engines/pdf builds them,
+ * androidApp packages them). Where they are missing (Android host tests, a build without them) loading fails and
+ * the engine answers [PdfError.NotAvailable].
  */
 actual fun createPdfEngine(): PdfEngine = NativePdfEngine(::loadAndroidLibraries)
 
 private fun loadAndroidLibraries(): String? =
     try {
+        // libfaipdf.so needs libpdfium.so (DT_NEEDED); loading PDFium first resolves it from the app's library folder.
         System.loadLibrary("pdfium")
         System.loadLibrary("faipdf")
         null

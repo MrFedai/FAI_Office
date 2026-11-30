@@ -53,14 +53,18 @@ val pdfiumLock =
     Properties().apply { rootProject.file("tools/pdfium/pdfium.lock").reader().use { load(it) } }
 
 // Lambdas below capture locals only: a script property in a task's lazy value breaks the configuration cache.
-val pdfiumTargetDir: Provider<String> =
+val pdfiumCacheDir: Provider<String> =
     run {
         val release = pdfiumLock.getProperty("PDFIUM_DIR_NAME")
-        val target = pdfiumHost ?: "none"
         providers
             .environmentVariable("FAI_PDFIUM_CACHE")
             .orElse(System.getProperty("user.home") + "/dev/cache/fai-office/pdfium")
-            .map { "$it/$release/$target" }
+            .map { "$it/$release" }
+    }
+val pdfiumTargetDir: Provider<String> =
+    run {
+        val target = pdfiumHost ?: "none"
+        pdfiumCacheDir.map { "$it/$target" }
     }
 
 // tools/pdfium/fetch.sh without arguments: every pinned target, checked by SHA-256; nothing is downloaded when the
@@ -72,7 +76,10 @@ val fetchPdfium by tasks.registering(Exec::class) {
     commandLine("bash", rootProject.file("tools/pdfium/fetch.sh").absolutePath)
 }
 
-/** Configures and builds src/native with CMake, then puts the bridge and PDFium side by side in [outputDir]. */
+/**
+ * Configures and builds src/native with CMake (extra arguments in [cmakeArgs]: the JDK on the desktop, the NDK
+ * toolchain for Android), then puts the bridge and PDFium side by side in [outputDir].
+ */
 abstract class BuildPdfBridge : DefaultTask() {
     @get:Inject abstract val exec: ExecOperations
 
@@ -84,7 +91,12 @@ abstract class BuildPdfBridge : DefaultTask() {
 
     @get:Input abstract val pdfiumDir: Property<String>
 
-    @get:Input abstract val jdkHome: Property<String>
+    @get:Input abstract val cmakeArgs: ListProperty<String>
+
+    /** File names of the bridge and of PDFium for the target (not the build machine's when cross-compiling). */
+    @get:Input abstract val bridgeName: Property<String>
+
+    @get:Input abstract val engineName: Property<String>
 
     @get:Internal abstract val cmakeDir: DirectoryProperty
 
@@ -97,12 +109,12 @@ abstract class BuildPdfBridge : DefaultTask() {
         exec.exec {
             commandLine(
                 listOf("cmake", "-S", sources.get().asFile.path, "-B", work.path) +
-                    listOf("-DCMAKE_BUILD_TYPE=Release", "-DPDFIUM_DIR=${pdfium.path}", "-DJDK_HOME=${jdkHome.get()}"),
+                    listOf("-DCMAKE_BUILD_TYPE=Release", "-DPDFIUM_DIR=${pdfium.path}") + cmakeArgs.get(),
             )
         }
         exec.exec { commandLine("cmake", "--build", work.path, "--config", "Release") }
-        val bridge = System.mapLibraryName("faipdf")
-        val engine = System.mapLibraryName("pdfium")
+        val bridge = bridgeName.get()
+        val engine = engineName.get()
         files.sync {
             from(work) { include(bridge) }
             from(pdfium.resolve("lib")) { include(engine) }
@@ -123,11 +135,13 @@ val buildPdfBridge by tasks.registering(BuildPdfBridge::class) {
     dependsOn(fetchPdfium)
     sources.set(layout.projectDirectory.dir("src/native"))
     pdfiumDir.set(pdfiumTargetDir)
-    jdkHome.set(
+    cmakeArgs.add(
         javaToolchains
             .launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
-            .map { it.metadata.installationPath.asFile.absolutePath },
+            .map { "-DJDK_HOME=${it.metadata.installationPath.asFile.absolutePath}" },
     )
+    bridgeName.set(System.mapLibraryName("faipdf"))
+    engineName.set(System.mapLibraryName("pdfium"))
     cmakeDir.set(layout.buildDirectory.dir("native/cmake-${pdfiumHost ?: "none"}"))
     outputDir.set(layout.buildDirectory.dir("native/${pdfiumHost ?: "none"}"))
 }
@@ -141,4 +155,57 @@ tasks.named<Test>("desktopTest") {
         // On a machine that builds the bridge the render tests must not pass by finding no library.
         systemProperty("fai.pdfium.required", "true")
     }
+}
+
+// ---- Native bridge (Android) -------------------------------------------------------------------------------------
+// The same C source for arm64-v8a, built with the pinned NDK (android-ndk in gradle/libs.versions.toml) of the
+// Android SDK ($ANDROID_HOME, else $ANDROID_SDK_ROOT). build/native/android-arm64/ then holds libfaipdf.so and
+// libpdfium.so; androidApp/build.gradle.kts packages them into the APK (lib/arm64-v8a). The KMP Android library
+// plugin has no native build or jniLibs of its own, so the app module, which builds the APK, is where they enter.
+// Android host tests (JVM) load neither and check the "not available" answer (src/androidHostTest).
+val androidAbi = "arm64-v8a"
+val ndkDir: Provider<String> =
+    run {
+        val version = libs.versions.android.ndk.get()
+        providers
+            .environmentVariable("ANDROID_HOME")
+            .orElse(providers.environmentVariable("ANDROID_SDK_ROOT"))
+            .orElse("")
+            .map { sdk -> if (sdk.isEmpty()) "(no ANDROID_HOME)/ndk/$version" else "$sdk/ndk/$version" }
+    }
+
+val fetchPdfiumAndroid by tasks.registering(Exec::class) {
+    group = "native"
+    description = "Downloads and checks the pinned PDFium prebuilt for Android arm64 (tools/pdfium/fetch.sh)."
+    commandLine("bash", rootProject.file("tools/pdfium/fetch.sh").absolutePath, "android-arm64")
+}
+
+val buildPdfBridgeAndroid by tasks.registering(BuildPdfBridge::class) {
+    group = "native"
+    description = "Builds the JNI bridge libfaipdf for Android $androidAbi with the NDK against the pinned PDFium."
+    dependsOn(fetchPdfiumAndroid)
+    sources.set(layout.projectDirectory.dir("src/native"))
+    pdfiumDir.set(pdfiumCacheDir.map { "$it/android-arm64" })
+    // Locals only in the lambda below (configuration cache), as above.
+    val abi = androidAbi
+    val platform = "android-" + libs.versions.android.minSdk.get()
+    cmakeArgs.addAll(
+        ndkDir.map { ndk ->
+            val toolchain = File(ndk, "build/cmake/android.toolchain.cmake")
+            check(toolchain.isFile) {
+                "no NDK toolchain at $toolchain: sdkmanager \"ndk;${ndk.substringAfterLast('/')}\" installs it"
+            }
+            // 16 KB pages: NDK r28 links that way by default; CMakeLists.txt also passes max-page-size itself.
+            listOf(
+                "-DCMAKE_TOOLCHAIN_FILE=${toolchain.path}",
+                "-DANDROID_ABI=$abi",
+                "-DANDROID_PLATFORM=$platform",
+                "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
+            )
+        },
+    )
+    bridgeName.set("libfaipdf.so")
+    engineName.set("libpdfium.so")
+    cmakeDir.set(layout.buildDirectory.dir("native/cmake-android-arm64"))
+    outputDir.set(layout.buildDirectory.dir("native/android-arm64"))
 }
