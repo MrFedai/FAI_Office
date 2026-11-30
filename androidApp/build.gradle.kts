@@ -13,7 +13,9 @@ android {
             .get()
             .toInt()
     // The NDK that built the PDF bridge (engines/pdf) also strips the native libraries while packaging.
-    ndkVersion = libs.versions.android.ndk.get()
+    ndkVersion =
+        libs.versions.android.ndk
+            .get()
     defaultConfig {
         applicationId = "org.faioffice"
         minSdk =
@@ -85,6 +87,8 @@ androidComponents {
 dependencies {
     implementation(project(":app"))
     implementation(libs.androidx.activity.compose)
+    // :app takes the engine as an implementation detail; the device test calls it directly.
+    androidTestImplementation(project(":engines:pdf"))
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.kotlin.test.junit)
     androidTestImplementation(libs.kotlinx.coroutines.test)

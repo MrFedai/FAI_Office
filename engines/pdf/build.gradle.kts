@@ -166,7 +166,9 @@ tasks.named<Test>("desktopTest") {
 val androidAbi = "arm64-v8a"
 val ndkDir: Provider<String> =
     run {
-        val version = libs.versions.android.ndk.get()
+        val version =
+            libs.versions.android.ndk
+                .get()
         providers
             .environmentVariable("ANDROID_HOME")
             .orElse(providers.environmentVariable("ANDROID_SDK_ROOT"))
@@ -188,7 +190,10 @@ val buildPdfBridgeAndroid by tasks.registering(BuildPdfBridge::class) {
     pdfiumDir.set(pdfiumCacheDir.map { "$it/android-arm64" })
     // Locals only in the lambda below (configuration cache), as above.
     val abi = androidAbi
-    val platform = "android-" + libs.versions.android.minSdk.get()
+    val platform =
+        "android-" +
+            libs.versions.android.minSdk
+                .get()
     cmakeArgs.addAll(
         ndkDir.map { ndk ->
             val toolchain = File(ndk, "build/cmake/android.toolchain.cmake")
