@@ -34,8 +34,71 @@ if [ "$(storage_hits "$probe_dir/bad.xml" | wc -l)" -ne 3 ] || [ -n "$(storage_h
     exit 1
 fi
 
-run_gradle android :androidApp:assembleRelease
+# PDF engine (P4.1): the pinned PDFium for Android (SHA-256 checked, skipped when cached); Gradle builds the JNI
+# bridge with the NDK (engines/pdf buildPdfBridgeAndroid) and androidApp packages both. The device test APK is built
+# too so it keeps compiling; it runs on a phone only (PdfiumDeviceTest, connectedDebugAndroidTest).
+bash tools/pdfium/fetch.sh android-arm64
+run_gradle android :androidApp:assembleRelease :androidApp:assembleDebugAndroidTest
 check_size "android base APK" "$(apk_bytes)" $((${ANDROID_LIMIT_KB:-$((BUDGET_APK_MB * 1024))} * 1024))
+
+echo "== native: exactly PDFium and its JNI bridge in the APK, stored, 16 KB aligned, system dependencies only"
+apk=$(apk_file)
+sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+ndk_version=$(sed -n 's/^android-ndk = "\(.*\)"$/\1/p' gradle/libs.versions.toml)
+readelf=$(ls "$sdk/ndk/$ndk_version"/toolchains/llvm/prebuilt/*/bin/llvm-readelf 2>/dev/null | head -1 || true)
+zipalign=$(ls -d "$sdk"/build-tools/*/ 2>/dev/null | sort -V | tail -1 || true)zipalign
+if [ -z "$readelf" ] || [ ! -x "$zipalign" ]; then
+    echo "!! llvm-readelf (NDK $ndk_version) or zipalign (build-tools) not found under ANDROID_HOME='$sdk'"
+    exit 1
+fi
+want="lib/arm64-v8a/libfaipdf.so lib/arm64-v8a/libpdfium.so"
+got=$(unzip -Z1 "$apk" 'lib/*' 2>/dev/null | sort | tr '\n' ' ' || true)
+if [ "${got% }" != "$want" ]; then
+    echo "!! native libraries in the APK: '${got% }', expected '$want'"
+    exit 1
+fi
+# zipinfo: permissions, version, os, size, type, method (stor = uncompressed, mapped from the APK in place).
+compressed=$(unzip -Z "$apk" 'lib/*' | awk '$NF ~ /^lib\// && $6 != "stor" { print $NF }')
+if [ -n "$compressed" ]; then
+    echo "!! compressed in the APK (must be stored for 16 KB page mapping): $compressed"
+    exit 1
+fi
+if ! "$zipalign" -c -P 16 4 "$apk" >"$LOG_DIR/android-zipalign.log" 2>&1; then
+    echo "!! zipalign -c -P 16: the APK's native libraries are not 16 KB aligned (build/ci/android-zipalign.log)"
+    tail -5 "$LOG_DIR/android-zipalign.log"
+    exit 1
+fi
+native_dir="$LOG_DIR/apk-native"
+rm -rf "$native_dir"
+mkdir -p "$native_dir"
+unzip -q -j "$apk" 'lib/arm64-v8a/*.so' -d "$native_dir"
+# The NDK's stable system libraries; anything else (libc++_shared.so, ...) would be missing on the phone.
+system_libs='^(libc|libm|libdl|liblog|libz|libandroid|libjnigraphics|libpdfium)\.so$'
+for so in "$native_dir"/*.so; do
+    name=$(basename "$so")
+    machine=$("$readelf" -hW "$so" | sed -n 's/^ *Machine: *//p')
+    aligns=$("$readelf" -lW "$so" | awk '$1 == "LOAD" { print $NF }' | sort -u | tr '\n' ' ')
+    needed=$("$readelf" -dW "$so" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | tr '\n' ' ')
+    printf '   %-13s %6d KB  %s  LOAD align %s NEEDED %s\n' "$name" $(($(stat -c%s "$so") / 1024)) "$machine" \
+        "$aligns" "$needed"
+    if [ "$machine" != "AArch64" ]; then
+        echo "!! $name is not an arm64 library"
+        exit 1
+    fi
+    for a in $aligns; do
+        if [ $((a)) -lt 16384 ]; then
+            echo "!! $name has a LOAD segment aligned to $a (< 16 KB): Android 15+ devices with 16 KB pages refuse it"
+            exit 1
+        fi
+    done
+    for n in $needed; do
+        if ! [[ $n =~ $system_libs ]]; then
+            echo "!! $name needs $n, which is neither in the APK nor a system library"
+            exit 1
+        fi
+    done
+done
+echo "== native passed (2 libraries, stored, 16 KB aligned)"
 
 echo "== manifest: no storage permission in the merged release manifest"
 mapfile -t manifests < <(find androidApp/build/intermediates -name AndroidManifest.xml -path '*release*' \

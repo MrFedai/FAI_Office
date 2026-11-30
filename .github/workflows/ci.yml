@@ -27,6 +27,21 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
       - name: Android SDK platform
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" > /dev/null
+      # NDK for the PDF JNI bridge (engines/pdf, arm64-v8a): the version pinned in gradle/libs.versions.toml.
+      - name: NDK version
+        run: |
+          v=$(sed -n 's/^android-ndk = "\(.*\)"$/\1/p' gradle/libs.versions.toml)
+          echo "NDK_VERSION=$v" >> "$GITHUB_ENV"
+          echo "NDK_DIR=$ANDROID_HOME/ndk/$v" >> "$GITHUB_ENV"
+      - name: NDK cache
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.NDK_DIR }}
+          key: ndk-${{ env.NDK_VERSION }}-${{ runner.os }}
+      - name: NDK
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null
       # Pinned PDFium prebuilts (tools/pdfium/fetch.sh checks SHA-256 and skips what is cached), keyed by the pin.
       - name: PDFium cache
         uses: actions/cache@v4
