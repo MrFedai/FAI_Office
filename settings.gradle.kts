@@ -7,3 +7,5 @@ dependencyResolutionManagement {
 }
 rootProject.name = "fai-office"
 include(":core", ":app", ":androidApp")
+// Engines load separately from the shell (MASTER_SPEC: heavy engines are their own modules); PDF from Phase 4.
+include(":engines:pdf")

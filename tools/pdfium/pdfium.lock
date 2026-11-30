@@ -1,0 +1,15 @@
+# Pinned PDFium prebuilt (PHASE4_PLAN Decisions): chromium/8111, the build measured in Phase 1, the variant without
+# V8 and XFA, from github.com/bblanchon/pdfium-binaries. Read by tools/pdfium/fetch.sh (sourced), by
+# engines/pdf/build.gradle.kts and ci/license-check.gradle.kts (java.util.Properties): KEY=VALUE, no quotes.
+# Changing the release means new SHA-256 values here, a license review of tools/pdfium/licenses.txt and the
+# budget runs; the archives and their unpacked trees never enter the repository.
+PDFIUM_RELEASE=chromium/8111
+PDFIUM_DIR_NAME=chromium-8111
+PDFIUM_URL=https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8111
+# Targets fetched by a call without arguments.
+PDFIUM_TARGETS=linux-x64 android-arm64
+# Written but not fetched (owner, 2026-11-30: Windows deferred); FAI_PDFIUM_DEFERRED=1 fetches them anyway.
+PDFIUM_DEFERRED=win-x64
+PDFIUM_SHA256_linux_x64=unset
+PDFIUM_SHA256_android_arm64=unset
+PDFIUM_SHA256_win_x64=unset
