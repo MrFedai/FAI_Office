@@ -39,6 +39,8 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":core"))
+            // PDF engine (Phase 4): platform-neutral API only, no PDFium type reaches the app's commonMain.
+            implementation(project(":engines:pdf"))
             // File hub (P3.4): opened files and added folders flow to the screens off the main thread.
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.compose.runtime)
@@ -71,6 +73,30 @@ compose.resources {
     publicResClass = false
 }
 
+// App resources of the desktop package (<app>/resources, and the folder :app:run prepares): cds/ as it is, plus the
+// PDFium library and the JNI bridge that engines/pdf builds for this machine (build/native/<target>, its task
+// buildPdfBridge) in Compose's OS-architecture folder, which only the package of that platform takes. The engine
+// finds them through compose.application.resources.dir. A machine without a desktop PDFium build (anything but Linux
+// x64 for now) packages none, and the app answers "not available".
+val pdfiumHost: String? =
+    if (System.getProperty("os.name").lowercase().startsWith("linux") &&
+        System.getProperty("os.arch").lowercase() in setOf("amd64", "x86_64")
+    ) {
+        "linux-x64"
+    } else {
+        null
+    }
+val stageAppResources by tasks.registering(Sync::class) {
+    from(layout.projectDirectory.dir("cds"))
+    if (pdfiumHost != null) {
+        dependsOn(":engines:pdf:buildPdfBridge")
+        // Compose's folder for Linux x64 has the same name as the PDFium target.
+        from(rootProject.layout.projectDirectory.dir("engines/pdf/build/native/$pdfiumHost")) { into(pdfiumHost) }
+    }
+    into(layout.buildDirectory.dir("app-resources"))
+}
+tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(stageAppResources) }
+
 compose.desktop {
     application {
         mainClass = "org.faioffice.app.MainKt"
@@ -87,8 +113,9 @@ compose.desktop {
             licenseFile.set(rootProject.file("LICENSE"))
             modules("java.instrument", "jdk.unsupported")
             // Into <app>/resources: the class list, and empty fai.jsa / fai.jsa.stamp placeholders so the archive
-            // the app writes there belongs to the package (an MSI uninstall removes it; an update resets it).
-            appResourcesRootDir.set(layout.projectDirectory.dir("cds"))
+            // the app writes there belongs to the package (an MSI uninstall removes it; an update resets it); plus
+            // PDFium and its JNI bridge for this OS (stageAppResources above).
+            appResourcesRootDir.set(layout.dir(stageAppResources.map { it.destinationDir }))
             windows {
                 menuGroup = "FAI Office"
                 // Per-user install: no administrator rights; the same UUID lets a newer MSI replace an older one.
@@ -98,7 +125,11 @@ compose.desktop {
                 upgradeUuid = "6f1d8a52-3c7e-4b9a-9e41-0d2b7c5f8a13"
             }
         }
-        buildTypes.release.proguard { isEnabled.set(true) }
+        buildTypes.release.proguard {
+            isEnabled.set(true)
+            // The JNI bridge binds to PdfiumNative by name.
+            configurationFiles.from(rootProject.file("engines/pdf/proguard-desktop.pro"))
+        }
     }
 }
 

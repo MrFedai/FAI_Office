@@ -51,18 +51,24 @@ val osArch: String = System.getProperty("os.arch").lowercase()
 val pdfiumHost: String? = if (osName.startsWith("linux") && osArch in setOf("amd64", "x86_64")) "linux-x64" else null
 val pdfiumLock =
     Properties().apply { rootProject.file("tools/pdfium/pdfium.lock").reader().use { load(it) } }
-val pdfiumCache: Provider<String> =
-    providers
-        .environmentVariable("FAI_PDFIUM_CACHE")
-        .orElse(System.getProperty("user.home") + "/dev/cache/fai-office/pdfium")
-        .map { "$it/${pdfiumLock.getProperty("PDFIUM_DIR_NAME")}" }
+
+// Lambdas below capture locals only: a script property in a task's lazy value breaks the configuration cache.
+val pdfiumTargetDir: Provider<String> =
+    run {
+        val release = pdfiumLock.getProperty("PDFIUM_DIR_NAME")
+        val target = pdfiumHost ?: "none"
+        providers
+            .environmentVariable("FAI_PDFIUM_CACHE")
+            .orElse(System.getProperty("user.home") + "/dev/cache/fai-office/pdfium")
+            .map { "$it/$release/$target" }
+    }
 
 // tools/pdfium/fetch.sh without arguments: every pinned target, checked by SHA-256; nothing is downloaded when the
 // cache already holds them.
 val fetchPdfium by tasks.registering(Exec::class) {
     group = "native"
     description = "Downloads and checks the pinned PDFium prebuilts into the build cache (tools/pdfium/fetch.sh)."
-    onlyIf { pdfiumHost != null }
+    enabled = pdfiumHost != null
     commandLine("bash", rootProject.file("tools/pdfium/fetch.sh").absolutePath)
 }
 
@@ -113,10 +119,10 @@ abstract class BuildPdfBridge : DefaultTask() {
 val buildPdfBridge by tasks.registering(BuildPdfBridge::class) {
     group = "native"
     description = "Builds the JNI bridge libfaipdf for this desktop against the pinned PDFium."
-    onlyIf { pdfiumHost != null }
+    enabled = pdfiumHost != null
     dependsOn(fetchPdfium)
     sources.set(layout.projectDirectory.dir("src/native"))
-    pdfiumDir.set(pdfiumCache.map { "$it/${pdfiumHost ?: "none"}" })
+    pdfiumDir.set(pdfiumTargetDir)
     jdkHome.set(
         javaToolchains
             .launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }

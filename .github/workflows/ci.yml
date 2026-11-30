@@ -27,6 +27,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
       - name: Android SDK platform
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" > /dev/null
+      # Pinned PDFium prebuilts (tools/pdfium/fetch.sh checks SHA-256 and skips what is cached), keyed by the pin.
+      - name: PDFium cache
+        uses: actions/cache@v4
+        with:
+          path: ~/dev/cache/fai-office/pdfium
+          key: pdfium-${{ hashFiles('tools/pdfium/pdfium.lock') }}
+      - name: PDFium (tools/pdfium/fetch.sh)
+        run: bash tools/pdfium/fetch.sh
       - name: ci/all.sh
         run: ci/all.sh
       - name: Logs

@@ -17,6 +17,8 @@ source "$HERE/pdfium.lock"
 CACHE=${FAI_PDFIUM_CACHE:-$HOME/dev/cache/fai-office/pdfium}/$PDFIUM_DIR_NAME
 
 targets=("$@")
+PDFIUM_TARGETS=${PDFIUM_TARGETS//,/ }
+PDFIUM_DEFERRED=${PDFIUM_DEFERRED//,/ }
 [ ${#targets[@]} -gt 0 ] || read -r -a targets <<<"$PDFIUM_TARGETS $PDFIUM_DEFERRED"
 
 echo "== PDFium $PDFIUM_RELEASE (bblanchon/pdfium-binaries, no V8 / XFA) -> $CACHE"

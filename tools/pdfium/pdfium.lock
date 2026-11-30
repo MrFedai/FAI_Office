@@ -6,10 +6,10 @@
 PDFIUM_RELEASE=chromium/8111
 PDFIUM_DIR_NAME=chromium-8111
 PDFIUM_URL=https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8111
-# Targets fetched by a call without arguments.
-PDFIUM_TARGETS=linux-x64 android-arm64
+# Targets fetched by a call without arguments; lists are comma-separated (no spaces: the file is sourced by bash).
+PDFIUM_TARGETS=linux-x64,android-arm64
 # Written but not fetched (owner, 2026-11-30: Windows deferred); FAI_PDFIUM_DEFERRED=1 fetches them anyway.
 PDFIUM_DEFERRED=win-x64
-PDFIUM_SHA256_linux_x64=unset
-PDFIUM_SHA256_android_arm64=unset
-PDFIUM_SHA256_win_x64=unset
+PDFIUM_SHA256_linux_x64=bdc60126399f39fe768566a18d4be055a7b3681bc9e248e8a6656b4f6cae0aa2
+PDFIUM_SHA256_android_arm64=727cb2645ece75d28d0b72f2ec05b82858ca3bfb6712cd333ffc248807016e2c
+PDFIUM_SHA256_win_x64=3452d11031050ec65e57f180215b57b9e6d465e3fbedafa8a77ad90885c7d23e

@@ -1,0 +1,28 @@
+# License files shipped in the pinned PDFium archives (tools/pdfium/pdfium.lock), one line each:
+#   <path in the archive>|<component>|<license>
+# Reviewed against poc/LICENSE_AUDIT.md ("PDFium chromium/8111 — bundled components"); catapult, cpu_features and
+# libunwind come only with the Android archive. ci/license-check.gradle.kts fails on a license file missing here and
+# on a license outside MASTER_SPEC section 11. For a dual-licensed component the license FAI_Office uses is named
+# first. Every component is linked into libpdfium.so; none is GPL-only.
+licenses/pdfium.txt|PDFium|BSD-3-Clause
+licenses/abseil.txt|abseil|Apache-2.0
+licenses/agg23.txt|AGG 2.3|BSD-style (Anti-Grain Geometry)
+licenses/catapult.txt|catapult|BSD-3-Clause
+licenses/cpu_features.txt|cpu_features|Apache-2.0
+licenses/dragonbox-Apache2-LLVM.txt|dragonbox|Apache-2.0 with LLVM exception
+licenses/dragonbox-Boost.txt|dragonbox|Apache-2.0 with LLVM exception (Boost-1.0 alternative)
+licenses/fast_float.txt|fast_float|Apache-2.0 (MIT, Boost-1.0 alternatives)
+licenses/freetype.txt|FreeType|FTL, BSD-style with credit clause (chosen over GPLv2; credit line in the docs)
+licenses/harfbuzz.txt|HarfBuzz|MIT (Old MIT)
+licenses/highway.txt|highway|Apache-2.0
+licenses/icu.txt|ICU|Unicode License v3 (MIT-style)
+licenses/lcms.txt|Little CMS|MIT
+licenses/libjpeg_turbo.ijg|libjpeg-turbo|BSD-3-Clause, IJG, zlib
+licenses/libjpeg_turbo.md|libjpeg-turbo|BSD-3-Clause, IJG, zlib
+licenses/libopenjpeg.txt|OpenJPEG|BSD-2-Clause
+licenses/libpng.txt|libpng|libpng license (zlib-style)
+licenses/libunwind.txt|libunwind|Apache-2.0 with LLVM exception
+licenses/llvm-libc.txt|llvm-libc|Apache-2.0 with LLVM exception
+licenses/simdutf.txt|simdutf|Apache-2.0 (MIT alternative)
+licenses/zlib.txt|zlib|zlib
+LICENSE|PDFium|BSD-3-Clause

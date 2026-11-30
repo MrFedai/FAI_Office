@@ -11,7 +11,16 @@ val checked = mapOf(
     ":androidApp" to listOf("releaseRuntimeClasspath"),
     ":app" to listOf("desktopRuntimeClasspath", "wasmJsRuntimeClasspath"),
     ":core" to listOf("desktopRuntimeClasspath", "wasmJsRuntimeClasspath"),
+    ":engines:pdf" to listOf("desktopRuntimeClasspath", "wasmJsRuntimeClasspath"),
 )
+
+// Native libraries (no POM): PDFium prebuilt, pinned in tools/pdfium/pdfium.lock. Every license file the archive
+// ships (LICENSE, licenses/**) must be listed in tools/pdfium/licenses.txt with its component and license, and that
+// license must pass the same allowed / forbidden test as a Maven module: a new or GPL-only component fails the gate.
+val pdfiumLock = java.util.Properties().apply { rootProject.file("tools/pdfium/pdfium.lock").reader().use { load(it) } }
+val pdfiumCache = (System.getenv("FAI_PDFIUM_CACHE") ?: (System.getProperty("user.home") + "/dev/cache/fai-office/pdfium")) +
+    "/" + pdfiumLock.getProperty("PDFIUM_DIR_NAME")
+val pdfiumComponents = rootProject.file("tools/pdfium/licenses.txt")
 
 // Allowed (section 11): MPL-2.0, Apache-2.0, BSD, MIT, ISC, zlib, public domain; SIL OFL for fonts.
 val allowed = listOf(
@@ -84,6 +93,46 @@ tasks.register("checkLicenses") {
             }
         }
         println("checkLicenses: ${ids.size} modules; " + counts.entries.joinToString { "${it.key} ${it.value}" })
+
+        // Native: PDFium and the components bundled in it, per pinned target.
+        val table = pdfiumComponents.readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+            .associate { line -> line.split("|").map { it.trim() }.let { it[0] to (it[1] to it[2]) } }
+        val targets = pdfiumLock.getProperty("PDFIUM_TARGETS").split(",").filter { it.isNotBlank() }
+        val components = sortedMapOf<String, String>()
+        val used = mutableSetOf<String>()
+        targets.forEach { t ->
+            val dir = File(pdfiumCache, t)
+            if (!File(dir, ".fai-sha256").isFile) {
+                problems += "PDFium $t: not unpacked in $dir (run tools/pdfium/fetch.sh)"
+                return@forEach
+            }
+            val licenseFiles = listOf(File(dir, "LICENSE")).filter { it.isFile } +
+                File(dir, "licenses").walkTopDown().filter { it.isFile }.toList()
+            if (licenseFiles.isEmpty()) problems += "PDFium $t: no LICENSE or licenses/ in $dir"
+            licenseFiles.map { it.relativeTo(dir).invariantSeparatorsPath }.sorted().forEach { rel ->
+                val entry = table[rel]
+                if (entry == null) {
+                    problems += "PDFium $t: $rel: no license declared (add it to tools/pdfium/licenses.txt after review)"
+                    return@forEach
+                }
+                used += rel
+                val (component, license) = entry
+                val allowedKind = allowed.firstOrNull { it.second.containsMatchIn(license) }?.first
+                when {
+                    allowedKind != null -> components[component] = allowedKind
+                    lgpl.containsMatchIn(license) -> problems += "PDFium $component: LGPL needs a written exception ($license)"
+                    forbidden.containsMatchIn(license) -> problems += "PDFium $component: FORBIDDEN ($license)"
+                    else -> problems += "PDFium $component: unknown license ($license)"
+                }
+            }
+        }
+        val kinds = components.values.groupingBy { it }.eachCount().toSortedMap()
+        println(
+            "checkLicenses: native PDFium ${pdfiumLock.getProperty("PDFIUM_RELEASE")} (${targets.joinToString()}): " +
+                "${components.size} components; " + kinds.entries.joinToString { "${it.key} ${it.value}" },
+        )
+        println("  native components: " + components.keys.joinToString())
+        (table.keys - used).forEach { println("  note: tools/pdfium/licenses.txt lists $it, which no pinned archive ships") }
         if (problems.isNotEmpty()) {
             problems.forEach { println("  $it") }
             throw GradleException("${problems.size} dependencies fail the license policy (MASTER_SPEC section 11)")
