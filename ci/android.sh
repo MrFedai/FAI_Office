@@ -41,7 +41,7 @@ bash tools/pdfium/fetch.sh android-arm64
 run_gradle android :androidApp:assembleRelease :androidApp:assembleDebugAndroidTest
 check_size "android base APK" "$(apk_bytes)" $((${ANDROID_LIMIT_KB:-$((BUDGET_APK_MB * 1024))} * 1024))
 
-echo "== native: exactly PDFium and its JNI bridge in the APK, stored, 16 KB aligned, system dependencies only"
+echo "== native: PDFium, its JNI bridge and known libraries only in the APK, stored, 16 KB aligned, system deps"
 apk=$(apk_file)
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 ndk_version=$(sed -n 's/^android-ndk = "\(.*\)"$/\1/p' gradle/libs.versions.toml)
@@ -51,7 +51,9 @@ if [ -z "$readelf" ] || [ ! -x "$zipalign" ]; then
     echo "!! llvm-readelf (NDK $ndk_version) or zipalign (build-tools) not found under ANDROID_HOME='$sdk'"
     exit 1
 fi
-want="lib/arm64-v8a/libfaipdf.so lib/arm64-v8a/libpdfium.so"
+# Every native library of the APK, by name: a new one needs a look (license, size, 16 KB) before it joins.
+# libandroidx.graphics.path.so: androidx.graphics:graphics-path (Compose, Apache-2.0, in the Maven license gate).
+want="lib/arm64-v8a/libandroidx.graphics.path.so lib/arm64-v8a/libfaipdf.so lib/arm64-v8a/libpdfium.so"
 got=$(unzip -Z1 "$apk" 'lib/*' 2>/dev/null | sort | tr '\n' ' ' || true)
 if [ "${got% }" != "$want" ]; then
     echo "!! native libraries in the APK: '${got% }', expected '$want'"
@@ -98,7 +100,7 @@ for so in "$native_dir"/*.so; do
         fi
     done
 done
-echo "== native passed (2 libraries, stored, 16 KB aligned)"
+echo "== native passed ($(ls "$native_dir"/*.so | wc -l) libraries, stored, 16 KB aligned)"
 
 echo "== manifest: no storage permission in the merged release manifest"
 mapfile -t manifests < <(find androidApp/build/intermediates -name AndroidManifest.xml -path '*release*' \
