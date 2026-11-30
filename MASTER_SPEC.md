@@ -33,6 +33,11 @@ Decided at the Phase 1 review (2026-11-18, `PHASE1_PROPOSAL.md`):
     only; browsers Chrome / Edge 119, Firefox 120, Safari 18.2, cross-origin isolated; Linux Flatpak on the
     current freedesktop runtime and AppImage on glibc ≥ 2.35, `x86_64`.
 
+13. **Windows deferred** (owner decision 2026-11-30, `PHASE4_PLAN.md`): until the owner resumes it, desktop
+    development, tests and budget measurements run on a native Ubuntu Linux machine (Ubuntu 26.04, Ryzen 7 7840HS,
+    30 GB) instead of the Windows PC; the Windows CI job is paused. Phases close on Android and Linux budgets;
+    desktop code stays platform-neutral so Windows can resume.
+
 **Phase 1 approved by the owner on 2026-11-18.** Phase 2 plan: `PHASE2_PLAN.md`.
 
 ## 1. PROJECT IDENTITY
@@ -398,7 +403,8 @@ R1 is the minimum viable product. Nothing from R2 onward may delay it.
 * Phase 10: Web version. → R5
 * Phase 11: Linux packaging and adaptation; macOS and iOS (maybe). → R6
 
-Every phase closes only when its tests pass and the section 7 budgets hold on Android and Windows.
+Every phase closes only when its tests pass and the section 7 budgets hold on Android and Windows (Linux while
+Windows is deferred, section 0 item 13).
 
 ## 14. IMPORTANT DEVELOPMENT RULES
 

@@ -2,6 +2,7 @@
 
 Ücretsiz, açık kaynak (MPL-2.0), çevrimdışı öncelikli ofis paketi: belge, tablo, sunum, PDF, görüntüleme, dönüştürme,
 arşiv; hepsi tek uygulamada. Platform sırası (sahip, 21.11.2026): Android + Windows, Web, Linux, belki macOS / iOS.
+**Windows ertelendi (sahip, 30.11.2026):** masaüstü işi + ölçüm native Ubuntu'da; CI `windows` işi duraklatıldı (spec 0/13).
 Ortak kurallar (yanıt tarzı, çalışma, kesin kurallar, model / işçi, graphify): `~/.claude/CLAUDE.md` (`~/PROJECTS/claude-ortak`).
 Burada yalnız bu projenin farkı. Kabuk: Compose Multiplatform (Faz 2, `PHASE2_PLAN.md`); arayüz kuralları `DESIGN.md`.
 

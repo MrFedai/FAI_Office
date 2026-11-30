@@ -1,9 +1,10 @@
 # FAI_Office — Phase 4 Plan: PDF module
 
-Status: **approved by the owner, 2026-11-30**, after Phase 3 approval (v0.3.0). Scope from MASTER_SPEC sections 4 (FAI PDF), 5
+Status: **approved by the owner, 2026-11-30**, after Phase 3 approval (v0.3.0).
+Scope from MASTER_SPEC sections 4 (FAI PDF), 5
 (compatibility, safe save), 7 (PDF budgets) and 13 (Phase 4), and `PHASE1_PROPOSAL.md` section 12 row 4. Platform
-order: Android and Windows first, Linux builds and runs the desktop code in CI, Web keeps compiling without a PDF
-viewer (PDFium WASM is Phase 10). Viewer and archive are Phase 5, office formats Phase 6.
+order for this phase (owner, 2026-11-30): **Android and Linux**; Windows is deferred (see Decisions), Web keeps
+compiling without a PDF viewer (PDFium WASM is Phase 10). Viewer and archive are Phase 5, office formats Phase 6.
 
 Item fields are read by the project's run tooling: `Efor` (agent effort: high / medium / low), `Done when`
 (acceptance), `Ask owner` (decision needed before the item starts). A finished item gets `— YAPILDI (<commit>)`
@@ -11,9 +12,16 @@ in its heading.
 
 ## Decisions (owner, 2026-11-30)
 
+* **Windows deferred, desktop work on Ubuntu Linux** (owner, 2026-11-30). Desktop development, tests and budget
+  measurements run on the owner's native Ubuntu machine (Ubuntu 26.04, Ryzen 7 7840HS, 30 GB; X11 / Wayland as
+  found) instead of the Windows PC. The Windows CI job is paused (`if: false` in `.github/workflows/ci.yml`); no
+  Windows PDFium binary, Windows printing or Windows measurement in this phase. Desktop code stays
+  platform-neutral (JVM, no Linux-only API) so Windows can resume with a binary, a CI job and a measurement. When
+  the PDFium library is missing at run time the desktop app falls back to the Phase 3 information page.
 * **Engine: PDFium, prebuilt and pinned** (chromium/8111, the build measured in Phase 1), the variant without V8
-  and XFA, for Android `arm64-v8a`, Windows `x64` and Linux `x64`; fetched by a script that checks SHA-256, cached
-  under `~/dev/cache/fai-office/`, never committed. Our own PDFium build only if a needed API is missing.
+  and XFA, for Android `arm64-v8a` and Linux `x64` (Windows `x64` when Windows resumes); fetched by a script that
+  checks SHA-256, cached under `~/dev/cache/fai-office/`, never committed. Our own PDFium build only if a
+  needed API is missing.
 * **No PDF JavaScript, no XFA.** XFA-only forms open read-only with a notice; AcroForm is supported.
 * **Saving:** every change (annotation, form value, page operation, added text or image) marks the document
   changed; nothing is written until the user saves. "Save" goes through the Phase 3 safe-save layer; "Save as
@@ -31,7 +39,7 @@ from section 11's allowed licenses, each named in its item's result.
 
 ## Exit criteria
 
-* PDFium is loaded through one Kotlin API (`engines/pdf`) on Android and desktop (Windows, Linux); the Wasm target
+* PDFium is loaded through one Kotlin API (`engines/pdf`) on Android and Linux desktop; the Wasm target
   compiles against a stub; no PDFium type appears in `commonMain` of the app.
 * A PDF opened from Home, Recent Files, the PDF screen, the file information page or another app ("Open with")
   shows in the viewer: continuous scroll, zoom, thumbnails, outline, go to page, links; password prompt; damaged
@@ -40,13 +48,14 @@ from section 11's allowed licenses, each named in its item's result.
 * Annotations (highlight, underline, strikeout, ink, note, free text), AcroForm filling, adding text and images as
   new objects; page operations (reorder, rotate, delete, extract), merge and split; all saved through safe save
   and reopened identically (round-trip tests).
-* Printing through the system dialog on Android and Windows.
+* Printing through the system dialog on Android and Linux.
 * Compatibility table: PDF at Level 1 plus each feature above, written only when its tests pass.
 * English and Turkish, light and dark; screenshot tests at 390x844 and 1920x950 for every new screen and state;
   the screen package (`ux.sh`) refreshes.
-* Section 7 budgets on the Galaxy A55 5G and the native Windows PC: open a 100-page PDF ≤ 1 s to first page, RAM
-  while viewing ≤ 300 MB, tile cache ≤ 64 MB, janky frames ≤ 1 % while scrolling the 100-page PDF; APK, Windows
-  package, cold start and RAM at rest still within budget.
+* Section 7 budgets on the Galaxy A55 5G and the native Ubuntu machine: open a 100-page PDF ≤ 1 s to first page,
+  RAM while viewing ≤ 300 MB, tile cache ≤ 64 MB, janky frames ≤ 1 % while scrolling the 100-page PDF (A55); APK,
+  Linux package, cold start and RAM at rest still within budget. Windows rows are reported "not measured
+  (deferred)".
 
 ## Order and gates
 
@@ -54,9 +63,9 @@ P4.1 first (engine and binding), then P4.2 (document API and corpus). P4.3 (canv
 screen) needs P4.3. After P4.4 the feature items P4.5–P4.10 can run in parallel in pairs that touch different
 files: P4.5 + P4.9, then P4.6 + P4.7, then P4.8 + P4.10. P4.11 closes. Everything runs as a `/surum` run.
 
-Owner actions: the Galaxy A55 5G (adb) for P4.3, P4.10 and P4.11; the native Windows PC for P4.1, P4.10 and P4.11;
-approval of the `DESIGN.md` viewer patterns in P4.4; one manual print on each platform in P4.10 (Android "Save as
-PDF" and Windows "Microsoft Print to PDF" are enough).
+Owner actions: the Galaxy A55 5G (adb) for P4.3, P4.10 and P4.11; a desktop session on the Ubuntu machine for the
+desktop budget runs (P4.3, P4.11); approval of the `DESIGN.md` viewer patterns in P4.4; one manual print on each
+platform in P4.10 (Android "Save as PDF" and Ubuntu "Print to File (PDF)" are enough).
 
 ---
 
@@ -65,16 +74,17 @@ PDF" and Windows "Microsoft Print to PDF" are enough).
 Efor: high
 
 New KMP module `engines/pdf` (Android, desktop JVM, Wasm stub). `tools/` script that downloads the pinned PDFium
-builds (Android arm64, Windows x64, Linux x64), checks SHA-256 and unpacks them into the cache; CI uses the same
-script (Linux, Android, Windows jobs). Native bridge: JNI in C for Android (NDK, `arm64-v8a`) and for the desktop
-JVM (Windows and Linux), or the JVM foreign function API on desktop if the shipped JDK supports it; the choice and
-why are written in the result. The bridge exposes only what the document API (P4.2) needs, grows item by item and
+builds (Android arm64, Linux x64; the Windows x64 entry is written but not fetched while Windows is deferred),
+checks SHA-256 and unpacks them into the cache; CI uses the same script. Native bridge: JNI in C for Android (NDK,
+`arm64-v8a`) and for the desktop JVM (Linux now; the same C source builds for Windows later; the project is on JDK
+17, so no foreign function API). The Linux desktop package bundles the library; a missing library gives the
+"not available" result, not a crash. The bridge exposes only what the document API (P4.2) needs, grows item by item and
 keeps every PDFium call on one engine thread. PDFium's license notices (BSD-3 and bundled components) join the
 license report; `ci/license-check` and the GPL gate cover the native libraries.
 
-Done when: on Android (host test plus the A55) and desktop (Linux in CI, the Windows CI image), a corpus PDF opens
-and page 1 renders to a bitmap through the bridge; APK and Windows package size gates still pass; the license
-check lists PDFium.
+Done when: on Android (host test plus the A55) and Linux desktop (CI and the Ubuntu machine), a corpus PDF opens
+and page 1 renders to a bitmap through the bridge; APK and Linux package size gates still pass; the license check
+lists PDFium.
 
 Depends on: Phase 3.
 
@@ -105,9 +115,9 @@ keyboard, fit width / fit page, tiles rendered at the current scale on the engin
 placeholders while tiles render, a tile cache with a 64 MB cap (one copy), cancellation of off-screen work, page
 rotation honoured. `ci/budget.sh` gains the PDF steps: open the 100-page corpus PDF (time to first complete page),
 PSS while viewing, cache size, janky frames while scrolling (SurfaceFlinger timestats) on the A55; first page and
-working set on Windows.
+RAM (PSS) while viewing on the native Ubuntu machine.
 
-Done when: the PDF budgets in section 7 hold on the A55 and the Windows PC with the 100-page corpus file; tests
+Done when: the PDF budgets in section 7 hold on the A55 and the Ubuntu machine with the 100-page corpus file; tests
 cover tile cache eviction and cancellation; no frame work on the main thread beyond drawing.
 
 Depends on: P4.2.
@@ -208,12 +218,12 @@ Depends on: P4.4.
 Efor: medium
 
 Android: `PrintManager` with a document adapter that hands over the saved PDF (unsaved changes: print the in-memory
-state written to a temporary file). Windows / desktop: system print dialog, pages rendered by PDFium at the printer
-resolution, page range and copies from the dialog. Linux uses the desktop path and only needs to build.
+state written to a temporary file). Desktop (Linux now, Windows later through the same JVM path): system print
+dialog, pages rendered by PDFium at the printer resolution, page range and copies from the dialog.
 
 Done when: an automated test prints a corpus file to a PDF printer where the CI allows it (otherwise the render path
-at print resolution is tested); the owner prints once on the A55 ("Save as PDF") and once on Windows ("Microsoft
-Print to PDF"), recorded in the result.
+at print resolution is tested); the owner prints once on the A55 ("Save as PDF") and once on Ubuntu ("Print to
+File (PDF)"), recorded in the result.
 
 Depends on: P4.4.
 
@@ -221,11 +231,12 @@ Depends on: P4.4.
 
 Efor: medium
 
-Budget run (`ci/budget.sh`) with the seeded library and the PDF steps from P4.3 on the A55 and the native Windows
-PC; report committed. Compatibility table: PDF Level 1 and each feature with passing tests. Full CI once, screen
-package and `DESIGN.md` shown to the owner, `PHASE1_PROPOSAL.md` section 12 row 4 updated if scope changed, status
-note updated, version and `CHANGELOG.md` for v0.4.0.
+Budget run (`ci/budget.sh`) with the seeded library and the PDF steps from P4.3 on the A55 and the native Ubuntu
+machine (Windows rows "not measured, deferred"); report committed. Compatibility table: PDF Level 1 and each
+feature with passing tests. Full CI once, screen package and `DESIGN.md` shown to the owner, `PHASE1_PROPOSAL.md`
+section 12 row 4 updated if scope changed, status note updated, version and `CHANGELOG.md` for v0.4.0.
 
-Done when: every section 7 budget holds on the named devices, including the PDF rows; the owner approves Phase 4.
+Done when: every section 7 budget holds on the A55 and the Ubuntu machine, including the PDF rows; the owner
+approves Phase 4. Windows measurement resumes with Windows.
 
-Depends on: P4.1–P4.10; the A55 and the Windows PC.
+Depends on: P4.1–P4.10; the A55 and the Ubuntu machine.

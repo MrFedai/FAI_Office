@@ -38,7 +38,9 @@ jobs:
 
   # Windows x64 desktop: app image + MSI, desktop tests with screenshots, size gate (ci/windows.sh, Git Bash).
   # ci/windows-run.sh downloads fai-office-windows onto the owner's PC (from WSL).
+  # Paused (owner 2026-11-30): Windows deferred, desktop work on Ubuntu Linux; remove the `if` to resume.
   windows:
+    if: false
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
