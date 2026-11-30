@@ -45,7 +45,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     // Device test (P4.1): the engine's common tests (TestPdf, PdfApiTest) run on the phone next to PdfiumDeviceTest.
-    sourceSets.getByName("androidTest").java.srcDir(rootProject.file("engines/pdf/src/commonTest/kotlin"))
+    sourceSets.getByName("androidTest").kotlin.srcDir(rootProject.file("engines/pdf/src/commonTest/kotlin"))
 }
 
 kotlin { jvmToolchain(17) }
