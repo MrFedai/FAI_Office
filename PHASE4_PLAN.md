@@ -1,6 +1,6 @@
 # FAI_Office — Phase 4 Plan: PDF module
 
-Status: **draft, 2026-11-30**, after Phase 3 approval (v0.3.0). Scope from MASTER_SPEC sections 4 (FAI PDF), 5
+Status: **approved by the owner, 2026-11-30**, after Phase 3 approval (v0.3.0). Scope from MASTER_SPEC sections 4 (FAI PDF), 5
 (compatibility, safe save), 7 (PDF budgets) and 13 (Phase 4), and `PHASE1_PROPOSAL.md` section 12 row 4. Platform
 order: Android and Windows first, Linux builds and runs the desktop code in CI, Web keeps compiling without a PDF
 viewer (PDFium WASM is Phase 10). Viewer and archive are Phase 5, office formats Phase 6.
@@ -9,7 +9,7 @@ Item fields are read by the project's run tooling: `Efor` (agent effort: high / 
 (acceptance), `Ask owner` (decision needed before the item starts). A finished item gets `— YAPILDI (<commit>)`
 in its heading.
 
-## Decisions (proposed defaults, owner confirms before the run)
+## Decisions (owner, 2026-11-30)
 
 * **Engine: PDFium, prebuilt and pinned** (chromium/8111, the build measured in Phase 1), the variant without V8
   and XFA, for Android `arm64-v8a`, Windows `x64` and Linux `x64`; fetched by a script that checks SHA-256, cached
