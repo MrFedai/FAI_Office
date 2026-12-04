@@ -151,7 +151,8 @@ fun PrimaryButton(
 
 /**
  * Square icon button: [touchTarget] size (44 on touch, 36 desktop control), hover tint, focus ring and an
- * accessible [label]. [selected] fills it with primarySoft (Settings shown in the top bar).
+ * accessible [label]. [selected] fills it with primarySoft (Settings shown in the top bar). Not [enabled]: drawn at
+ * the disabled opacity, no focus or click, marked disabled (an action that does not work yet, DESIGN.md section 6).
  */
 @Composable
 fun IconButton(
@@ -159,6 +160,7 @@ fun IconButton(
     label: String,
     touchTarget: Dp,
     selected: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val interaction = rememberInteraction()
@@ -167,17 +169,28 @@ fun IconButton(
     val fill =
         when {
             selected -> colors.primarySoft
-            interaction.hovered -> colors.surface2
+            interaction.hovered && enabled -> colors.surface2
             else -> Color.Transparent
+        }
+    val behaviour =
+        if (enabled) {
+            Modifier
+                .focusRing(interaction, shape)
+                .activateOnKeys(onClick)
+                .clickable(interaction.source, indication = null, role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = label }
+        } else {
+            Modifier.alpha(FaiAlpha.DISABLED).semantics {
+                contentDescription = label
+                role = Role.Button
+                disabled()
+            }
         }
     Box(
         Modifier
             .size(touchTarget)
-            .focusRing(interaction, shape)
             .background(fill, shape)
-            .activateOnKeys(onClick)
-            .clickable(interactionSource = interaction.source, indication = null, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = label },
+            .then(behaviour),
         contentAlignment = Alignment.Center,
     ) {
         FaiIcon(icon, if (selected) colors.primaryInk else colors.text2)

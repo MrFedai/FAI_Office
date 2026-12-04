@@ -87,7 +87,11 @@ internal class FakePdfDocument(
         trims.incrementAndGet()
     }
 
-    override suspend fun close() = Unit
+    val closes = AtomicInteger()
+
+    override suspend fun close() {
+        closes.incrementAndGet()
+    }
 
     companion object {
         const val TILE: Int = 0xFFCC2200.toInt()

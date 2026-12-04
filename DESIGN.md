@@ -3,7 +3,8 @@
 Extends the shared design base `claude-ortak/tasarim/TEMEL.md` (kit v1.0, tokens 1.1.0). Only the differences and
 the office-specific parts are written here; everything else follows TEMEL. Where the two disagree, this file wins.
 Status: approved by the owner (P2.4, 2026-11-18). File screen patterns (section 6, "File screens", P3.8,
-2026-11-22): approved by the owner (2026-11-22).
+2026-11-22): approved by the owner (2026-11-22). PDF viewer patterns (section 6, "PDF viewer", P4.4a): proposed,
+waiting for the owner's approval.
 
 ## 1. Identity
 
@@ -230,6 +231,67 @@ folder's files) scroll with the page on desktop instead of paging (TEMEL 5 order
 natural list content and keyboard Up / Down follow it; the sort and filter controls scroll with it. Removing a recent
 file or clearing the list has no undo toast yet (TEMEL 6); left as a follow-up.
 
+### PDF viewer (P4.4a, proposed)
+
+Code: `app/src/commonMain/kotlin/org/faioffice/app/screens/PdfViewerScreen.kt` (screen and bar),
+`PdfViewerStates.kt` (state card, password prompt), `shell/Menu.kt` (menu); state in `pdf/PdfViewerModel.kt` over
+the canvas of P4.3. Every value is a token; the panels (thumbnails, outline), go to page, document information,
+links and the desktop page keys follow in P4.4b.
+
+- **Routing:** a PDF opens in the viewer from every entry point (recent files, the family lists, the picker, "Open
+  with", share, the desktop command line / drag and drop / second launch); a list opens it at once, the others once
+  the file is read. Other formats keep the information page. Without a PDF engine (Web until Phase 10) the viewer
+  hands over to the information page, which keeps "Open in another app".
+- **Whole window:** the viewer replaces the shell's top bar and navigation (bottom bar, rail, side navigation) on
+  every layout; the document is the hero (section 1, section 7 "full-width page"). Back (the arrow, system back,
+  Esc, Alt+Left) returns to the destination it was opened from. Predictive back scales and fades it like the shell.
+- **Viewer chrome (bar):** `surface`, top bar height 52 plus the status bar inset, a hairline below, padding 4
+  (phone) / 8. In order: back (icon button), the file name (`pageTitle`, `text`, one line with ellipsis; the full
+  name stays the accessible text), "x / n" (`number`, Mono, `text2`, read out as "Page x of n") once the pages show,
+  search (Lucide `search`), more (`ellipsis-vertical`). Buttons are the control height of the layout (44 touch, 36
+  desktop). **Search is shown disabled until P4.5** (45 %, no focus, "Search (in development)" as its name) instead
+  of hidden, so the bar does not change shape when it arrives (the disabled-action rule of section 6).
+- **Menu:** opens under the end edge of its button: floating `surface` panel, `border2` line, radius `card` 10,
+  shadow 8 (the only floating element here; elevation from the spacing step 8), vertical padding 4, as wide as its
+  longest entry. Rows: control height, icon `iconSmall` in `text2`, label `button` in `text`, `surface2` on hover,
+  focus ring inside the row. Focus moves to the first row; Up / Down move, Enter / Space choose, Esc or a click
+  outside closes. Viewer entries: Open in another app (where the platform has it and the file is readable), File
+  information (opens the information page over the viewer; back returns to the viewer with the document still open).
+- **Read-only notice:** an XFA form with page fallback shows its pages with a strip under the bar: `surface`, hairline
+  below, `warn` triangle (`iconSmall`) and "Read-only: the XFA form of this PDF cannot be filled in here." (`small`,
+  `text2`), ✕ hides it for this file.
+- **States (state card):** one bordered `surface` card (radius `card`) filling the area under the bar with the page
+  padding, content centred like the empty state: the sign (badge 56, the status icon `iconLarge` in the status colour
+  on its 14 % tint; while opening the PDF file badge), the title (`pageTitle`, `text`), one sentence (`body` /
+  `bodyMobile`, `text2`), then the fix as the primary button and "File information" as a secondary one. The card
+  scrolls inside itself when the window is short (open keyboard).
+
+| State | Sign | Title · sentence | Actions |
+|---|---|---|---|
+| Opening | PDF badge | file name · "Opening the PDF…" | — |
+| Password | lock, `warn` | "Password required" · "This PDF is protected…" | password prompt |
+| Damaged | triangle, `warn` | "PDF is damaged" · not a PDF or broken beyond repair | Open in another app, File information |
+| Unsupported (XFA only) | alert, `warn` | "XFA form not supported" · no pages to show here | Open in another app, File information |
+| Unsupported (encryption) | lock, `warn` | "Encryption not supported" | Open in another app, File information |
+| Missing | alert, `neg` | "File not found" (as the information page) | File information |
+| Access lost | lock, `warn` | "Access lost" (as the information page) | Pick again, File information |
+| Unreadable | alert, `neg` | "File could not be read" (as the information page) | File information |
+
+- **Password prompt:** inside the password state card under its sentence, up to `dialogMax` wide: label "Password"
+  (`small`, `muted`), the masked field (control height, `input` fill, radius `control`, `border2` line, `primary`
+  when focused, `neg` after a wrong password), under it "! Wrong password. Try again." (`circle-alert` and words in
+  `neg`, the field emptied for the next try) or "Checking the password…" (`small`, `muted`), then Cancel (secondary)
+  and Open (primary, disabled while the field is empty or a password is being checked) at the end. The field takes
+  the focus; Enter opens; Cancel, Esc and back return to where the file was opened. Not a modal: nothing can show
+  behind it until the password is given, so the prompt sits in the card the other states use; on a phone the area
+  above the keyboard keeps it in view. The password is kept nowhere (after process death the prompt asks again).
+- **Process death (Android):** the navigator saves the open file and its views; the viewer saves the page, the offset
+  in it, the fit mode and the zoom (`rememberSaveable` in a `SaveableStateHolder` per file, so a visit to the
+  information page keeps them too) and opens the file again from its reference.
+
+**Screens per layout:** the same structure on phone (390) and desktop (1920): bar over the full-width canvas or the
+state card; only paddings and control heights change with the layout.
+
 ## 7. Document view vs edit mode (touch)
 
 - Documents open in **view mode** (spec 10): full-width page, top bar with title, a small toolbar (search, zoom,
@@ -277,3 +339,8 @@ access-lost entries, two added folders): `home_files`, `recent_files_list`, `doc
 `documents_empty`, `settings_empty`, and the information page `file_info`, `file_info_missing`,
 `file_info_permission`, `file_info_damaged`, `file_info_protected` (128 shots). `FileListKeyboardTest` walks the
 Recent Files list with Tab, Up / Down and Enter.
+
+PDF viewer shots (`PdfViewerShotTest`, P4.4a): `<theme>_<size>_pdf_<state>_<lang>.png` in both themes, `en` and
+`tr`, at 390x844 and 1920x950 over the sample library's long Turkish PDF name, engine scripted with the corpus's
+typed errors: `viewer` (148 pages), `viewer_read_only`, `loading`, `password`, `password_wrong`, `damaged`,
+`unsupported`, `missing`, `permission` (72 shots); `ci/ux-cekim.sh` runs them.

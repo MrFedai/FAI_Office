@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -46,6 +47,7 @@ import org.faioffice.app.resources.Res
 import org.faioffice.app.resources.dialog_add_folder
 import org.faioffice.app.resources.dialog_open_files
 import org.faioffice.app.screens.FileInfoScreen
+import org.faioffice.app.screens.PdfViewerScreen
 import org.faioffice.app.screens.ScreenScope
 import org.faioffice.app.theme.FaiSpace
 import org.faioffice.app.theme.FaiTheme
@@ -83,6 +85,16 @@ fun Shell(
     val folderTitle = stringResource(Res.string.dialog_add_folder)
     LaunchedEffect(files, openTitle, folderTitle) { files.actions.setDialogTitles(openTitle, folderTitle) }
     var navCollapsed by remember { mutableStateOf(false) }
+    val openedFile = navigator.openedFile
+    val viewing = openedFile?.takeIf { navigator.fileView == FileView.Pdf }
+    // The viewer's state (page, zoom) per open file: kept while its information page shows, saved for process death.
+    val viewerStates = rememberSaveableStateHolder()
+    var lastOpened by remember { mutableStateOf(openedFile) }
+    LaunchedEffect(openedFile) {
+        files.keepViewerOf(openedFile)
+        lastOpened?.takeIf { it != openedFile }?.let { viewerStates.removeState(it.serialize()) }
+        lastOpened = openedFile
+    }
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
@@ -93,30 +105,37 @@ fun Shell(
         val layout = shellLayoutFor(maxWidth, maxHeight, touch)
         val select: (Destination) -> Unit = navigator::navigate
         CompositionLocalProvider(LocalFocusRingVisible provides keyboardMode.value) {
-            Column(Modifier.fillMaxSize()) {
-                TopBar(
-                    TopBarState(layout, navigator.current, theme.mode, navCollapsed, navigator.openedFile != null),
-                    TopBarActions(
-                        onThemeChange = theme.onChange,
-                        onSettings = { navigator.navigate(Destination.Settings) },
-                        onToggleNav = { navCollapsed = !navCollapsed },
-                        onBack = { navigator.back() },
-                    ),
-                )
-                if (layout == ShellLayout.Phone) {
-                    ShellContent(navigator, layout, files, Modifier.weight(1f))
-                    BottomBar(navigator.current, select)
-                } else {
-                    Row(
-                        Modifier
-                            .weight(1f)
-                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
-                    ) {
-                        val rail =
-                            layout == ShellLayout.Medium || (layout == ShellLayout.CompactDesktop && navCollapsed)
-                        if (rail) NavRail(navigator.current, select) else SideNav(navigator.current, select)
-                        VerticalHairline()
+            if (viewing != null) {
+                // The viewer takes the whole window (DESIGN.md section 6, PDF viewer): its own bar, no navigation.
+                viewerStates.SaveableStateProvider(viewing.serialize()) {
+                    PdfViewerScreen(files, navigator, layout, viewing, Modifier.backGesture(navigator))
+                }
+            } else {
+                Column(Modifier.fillMaxSize()) {
+                    TopBar(
+                        TopBarState(layout, navigator.current, theme.mode, navCollapsed, openedFile != null),
+                        TopBarActions(
+                            onThemeChange = theme.onChange,
+                            onSettings = { navigator.navigate(Destination.Settings) },
+                            onToggleNav = { navCollapsed = !navCollapsed },
+                            onBack = { navigator.back() },
+                        ),
+                    )
+                    if (layout == ShellLayout.Phone) {
                         ShellContent(navigator, layout, files, Modifier.weight(1f))
+                        BottomBar(navigator.current, select)
+                    } else {
+                        Row(
+                            Modifier
+                                .weight(1f)
+                                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
+                        ) {
+                            val rail =
+                                layout == ShellLayout.Medium || (layout == ShellLayout.CompactDesktop && navCollapsed)
+                            if (rail) NavRail(navigator.current, select) else SideNav(navigator.current, select)
+                            VerticalHairline()
+                            ShellContent(navigator, layout, files, Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -139,6 +158,15 @@ private fun Modifier.shellInput(
                 if (event.type == PointerEventType.Press) keyboardMode.value = false
             }
         }
+    }
+
+/** Scales and fades the content with a predictive back gesture in flight (transform + opacity only). */
+private fun Modifier.backGesture(navigator: ShellNavigator): Modifier =
+    graphicsLayer {
+        val p = navigator.backProgress
+        scaleX = 1f - BACK_SCALE * p
+        scaleY = 1f - BACK_SCALE * p
+        alpha = 1f - BACK_FADE * p
     }
 
 /**
@@ -164,12 +192,8 @@ private fun ShellContent(
     BoxWithConstraints(
         modifier
             .fillMaxSize()
-            .graphicsLayer {
-                val p = navigator.backProgress
-                scaleX = 1f - BACK_SCALE * p
-                scaleY = 1f - BACK_SCALE * p
-                alpha = 1f - BACK_FADE * p
-            }.focusRequester(focus)
+            .backGesture(navigator)
+            .focusRequester(focus)
             .focusable(),
     ) {
         val pageHeight = maxHeight - padY * 2

@@ -45,11 +45,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.faioffice.app.theme.FaiSpace
 import org.faioffice.app.theme.FaiTheme
 import org.faioffice.engines.pdf.PdfDocument
 import org.faioffice.engines.pdf.PdfPageSize
+import kotlin.coroutines.CoroutineContext
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -67,6 +69,7 @@ fun rememberPdfViewerState(
     document: PdfDocument,
     pageSizes: List<PdfPageSize>,
     cacheBytes: Long = PdfViewerState.CACHE_BYTES,
+    renderContext: CoroutineContext = Dispatchers.Default,
 ): PdfViewerState {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -82,6 +85,7 @@ fun rememberPdfViewerState(
                         actualSizeScale = this.density * PdfViewerState.POINTS_TO_DP,
                         cacheBytes = cacheBytes,
                     ),
+                    renderContext,
                 )
             }
         }

@@ -150,4 +150,24 @@
     <string name="viewer_phase_6">Görüntüleyici Faz 6'da geliyor.</string>
     <string name="info_unsupported_title">Desteklenmiyor</string>
     <string name="info_unsupported_body">FAI Office bu biçimi açmıyor.</string>
+    <string name="viewer_page">%1$s / %2$s</string>
+    <string name="viewer_page_label">Sayfa %1$s / %2$s</string>
+    <string name="viewer_search_soon">Ara (geliştiriliyor)</string>
+    <string name="viewer_more">Diğer</string>
+    <string name="viewer_opening">PDF açılıyor…</string>
+    <string name="viewer_password_title">Parola gerekiyor</string>
+    <string name="viewer_password_body">Bu PDF korumalı. Açmak için parolasını girin.</string>
+    <string name="viewer_password_label">Parola</string>
+    <string name="viewer_password_wrong">Parola yanlış. Yeniden deneyin.</string>
+    <string name="viewer_password_checking">Parola deneniyor…</string>
+    <string name="action_cancel">Vazgeç</string>
+    <string name="action_open">Aç</string>
+    <string name="action_close">Kapat</string>
+    <string name="viewer_damaged_title">PDF bozuk</string>
+    <string name="viewer_damaged_body">PDF değil ya da onarılamayacak kadar bozuk. Başka bir uygulama bir kısmını açabilir.</string>
+    <string name="viewer_xfa_title">XFA formu desteklenmiyor</string>
+    <string name="viewer_xfa_body">Bu PDF yalnız XFA formu içeriyor; burada gösterilecek sayfası yok. Başka bir uygulamada açın.</string>
+    <string name="viewer_security_title">Şifreleme desteklenmiyor</string>
+    <string name="viewer_security_body">Bu PDF, FAI Office'in okuyamadığı bir şifreleme kullanıyor. Başka bir uygulamada açın.</string>
+    <string name="viewer_read_only">Salt okunur: bu PDF'in XFA formu burada doldurulamaz.</string>
 </resources>

@@ -192,8 +192,48 @@ class PdfViewerState(
             PdfFit.Page -> showPage(page, layout.fitPageScale(page, width, height))
             PdfFit.None -> clamp()
         }
+        pendingStart?.let {
+            pendingStart = null
+            moveTo(it)
+        }
         // The first layout renders at once: nothing to settle.
         if (first) settle()
+    }
+
+    private var pendingStart: PdfViewerPosition? = null
+
+    /** Shows [start] (a saved [position]): now when the viewport is known, else at the first layout. */
+    fun startAt(start: PdfViewerPosition) {
+        if (viewportWidth > 0f) moveTo(start) else pendingStart = start
+    }
+
+    /** Where the reader is now, for saving ([startAt] restores it). */
+    val position: PdfViewerPosition
+        get() {
+            val page = currentPage
+            val offsetPt = (scrollY - layout.pageTop(page, scale)) / scale
+            return PdfViewerPosition(page, offsetPt, fit, scale / actualSizeScale)
+        }
+
+    private fun moveTo(target: PdfViewerPosition) {
+        val page = target.page.coerceIn(0, pageCount - 1)
+        when (target.fit) {
+            PdfFit.Page -> {
+                fit = PdfFit.Page
+                showPage(page, layout.fitPageScale(page, viewportWidth, viewportHeight))
+                return
+            }
+
+            PdfFit.Width -> {
+                fitWidth()
+            }
+
+            PdfFit.None -> {
+                zoomTo(actualSizeScale * target.zoom)
+            }
+        }
+        scrollY = layout.pageTop(page, scale) + target.offsetPt * scale
+        clamp()
     }
 
     /** Scrolls by ([dx], [dy]) content pixels; answers what was consumed (less at the ends). */

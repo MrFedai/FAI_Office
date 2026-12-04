@@ -150,4 +150,24 @@
     <string name="viewer_phase_6">The viewer arrives in Phase 6.</string>
     <string name="info_unsupported_title">Not supported</string>
     <string name="info_unsupported_body">No part of FAI Office opens this format.</string>
+    <string name="viewer_page">%1$s / %2$s</string>
+    <string name="viewer_page_label">Page %1$s of %2$s</string>
+    <string name="viewer_search_soon">Search (in development)</string>
+    <string name="viewer_more">More</string>
+    <string name="viewer_opening">Opening the PDF…</string>
+    <string name="viewer_password_title">Password required</string>
+    <string name="viewer_password_body">This PDF is protected. Enter its password to open it.</string>
+    <string name="viewer_password_label">Password</string>
+    <string name="viewer_password_wrong">Wrong password. Try again.</string>
+    <string name="viewer_password_checking">Checking the password…</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_open">Open</string>
+    <string name="action_close">Close</string>
+    <string name="viewer_damaged_title">PDF is damaged</string>
+    <string name="viewer_damaged_body">It is not a PDF, or it is broken beyond repair. Another app may still open part of it.</string>
+    <string name="viewer_xfa_title">XFA form not supported</string>
+    <string name="viewer_xfa_body">This PDF holds only an XFA form, so it has no pages to show here. Open it in another app.</string>
+    <string name="viewer_security_title">Encryption not supported</string>
+    <string name="viewer_security_body">This PDF uses an encryption FAI Office cannot read. Open it in another app.</string>
+    <string name="viewer_read_only">Read-only: the XFA form of this PDF cannot be filled in here.</string>
 </resources>

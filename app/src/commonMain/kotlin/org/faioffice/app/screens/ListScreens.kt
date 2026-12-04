@@ -90,7 +90,7 @@ class ScreenScope(
 ) {
     val gap: Dp get() = if (layout == ShellLayout.Phone) FaiSpace.s16 else FaiSpace.s24
 
-    fun open(item: FileItem) = files.open(item.ref, navigator)
+    fun open(item: FileItem) = files.open(item.ref, navigator, item.format)
 }
 
 /** Sort order kept per screen across configuration changes and process death. */

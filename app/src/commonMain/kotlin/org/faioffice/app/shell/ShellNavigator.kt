@@ -14,14 +14,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import org.faioffice.core.files.FileRef
 
+/** How an open file is shown: its information page (P3.8) or the PDF viewer (P4.4). */
+enum class FileView { Info, Pdf }
+
 /**
  * Small state based back stack of [Destination]s, no navigation library. The first entry ([root], Home) never
  * leaves the stack: going back there returns false so the platform handles it (Android closes the app).
  * Each destination is on the stack at most once; navigating to the root clears the stack.
  *
- * Above the destinations sits at most one open file ([openedFile], the file information page of P3.8): back closes
- * it first, choosing a destination closes it too. The whole state is saved with [Saver] (Android: it survives process
- * death; the page then reads the file again from its reference).
+ * Above the destinations sits at most one open file ([openedFile]) shown as [fileView]: the information page (P3.8)
+ * or the PDF viewer (P4.4). The viewer may show the information page over itself ([showInfo]); back returns to the
+ * viewer, then closes the file; choosing a destination closes it too. The whole state is saved with [Saver]
+ * (Android: it survives process death; the page then reads the file again from its reference).
  */
 @Stable
 class ShellNavigator(
@@ -32,9 +36,18 @@ class ShellNavigator(
     /** Destination on top of the stack, shown by the shell. */
     val current: Destination get() = stack.last()
 
-    /** File whose information page is shown over [current]; null when none is open. */
+    /** File shown over [current]; null when none is open. */
     var openedFile: FileRef? by mutableStateOf(null)
         private set
+
+    /** Views of the open file, the one shown last (at most the viewer and its information page over it). */
+    private val views = mutableStateListOf<FileView>()
+
+    /** How [openedFile] is shown; [FileView.Info] when no file is open. */
+    val fileView: FileView get() = views.lastOrNull() ?: FileView.Info
+
+    /** The views [ref] is open in, bottom first (the viewer under its information page); empty when it is not open. */
+    fun viewsOf(ref: FileRef): List<FileView> = if (openedFile == ref) views.toList() else emptyList()
 
     /** True when [back] has an entry to return to (an open file or a destination below the top). */
     val canGoBack: Boolean get() = openedFile != null || stack.size > 1
@@ -47,7 +60,7 @@ class ShellNavigator(
 
     /** Shows [destination] (closing an open file); no-op when it is already shown. */
     fun navigate(destination: Destination) {
-        openedFile = null
+        closeFile()
         if (destination == current) return
         if (destination == root) {
             stack.removeRange(1, stack.size)
@@ -57,20 +70,41 @@ class ShellNavigator(
         stack.add(destination)
     }
 
-    /** Shows the information page of [ref] over the current destination. */
-    fun openFile(ref: FileRef) {
+    /** Shows [ref] over the current destination as [view] (its information page unless told otherwise). */
+    fun openFile(
+        ref: FileRef,
+        view: FileView = FileView.Info,
+    ) {
         openedFile = ref
+        views.clear()
+        views.add(view)
+    }
+
+    /** Shows the information page of the open file over its viewer; back returns to the viewer. */
+    fun showInfo() {
+        if (openedFile != null && fileView != FileView.Info) views.add(FileView.Info)
+    }
+
+    /** Shows the open file as [view] in place of its current view (the viewer falling back to the information page). */
+    fun replaceView(view: FileView) {
+        if (openedFile == null) return
+        views.removeAt(views.lastIndex)
+        views.add(view)
     }
 
     /** Closes the open file, back to [current]. */
     fun closeFile() {
         openedFile = null
+        views.clear()
     }
 
-    /** Closes the open file or returns to the previous destination; false at the root (the system handles back). */
+    /**
+     * Back: the open file's previous view (its viewer under the information page), else closes the open file, else
+     * returns to the previous destination; false at the root (the system handles back).
+     */
     fun back(): Boolean {
         if (openedFile != null) {
-            openedFile = null
+            if (views.size > 1) views.removeAt(views.lastIndex) else closeFile()
             return true
         }
         if (!canGoBack) return false
@@ -79,10 +113,18 @@ class ShellNavigator(
     }
 
     companion object {
-        /** Saved form: the destination names bottom first, then the open file's serialised reference or "". */
+        private const val VIEWS = "views:"
+
+        /**
+         * Saved form: the destination names bottom first, the open file's views ("views:Pdf,Info", bottom first),
+         * then the open file's serialised reference or "".
+         */
         val Saver: Saver<ShellNavigator, List<String>> =
             Saver(
-                save = { nav -> nav.stack.map { it.name } + (nav.openedFile?.serialize() ?: "") },
+                save = { nav ->
+                    nav.stack.map { it.name } + (VIEWS + nav.views.joinToString(",") { it.name }) +
+                        (nav.openedFile?.serialize() ?: "")
+                },
                 restore = { saved -> restore(saved) },
             )
 
@@ -92,9 +134,18 @@ class ShellNavigator(
                     Destination.entries.firstOrNull { it.name == name }
                 }
             val root = destinations.firstOrNull() ?: return null
+            val savedViews =
+                saved
+                    .firstOrNull { it.startsWith(VIEWS) }
+                    ?.removePrefix(VIEWS)
+                    ?.split(',')
+                    ?.mapNotNull { name -> FileView.entries.firstOrNull { it.name == name } }
+                    .orEmpty()
             return ShellNavigator(root).apply {
                 destinations.drop(1).forEach { stack.add(it) }
-                openedFile = saved.lastOrNull()?.let(FileRef::parse)
+                val ref = saved.lastOrNull()?.let(FileRef::parse) ?: return@apply
+                openFile(ref, savedViews.firstOrNull() ?: FileView.Info)
+                savedViews.drop(1).forEach { views.add(it) }
             }
         }
     }

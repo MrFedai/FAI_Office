@@ -248,6 +248,14 @@ object FaiIcons {
     }
 
     val circleCheck: ImageVector by lazy { lucide("circle-check", circle(12f, 12f, 10f), "m9 12 2 2 4-4") }
+
+    val search: ImageVector by lazy { lucide("search", circle(11f, 11f, 8f), "m21 21-4.3-4.3") }
+
+    val ellipsisVertical: ImageVector by lazy {
+        lucide("ellipsis-vertical", circle(12f, 12f, 1f), circle(12f, 5f, 1f), circle(12f, 19f, 1f))
+    }
+
+    val info: ImageVector by lazy { lucide("info", circle(12f, 12f, 10f), "M12 16v-4", "M12 8h.01") }
 }
 
 /** Navigation icon of each destination. */

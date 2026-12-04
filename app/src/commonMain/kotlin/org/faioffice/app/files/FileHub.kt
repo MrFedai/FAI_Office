@@ -17,6 +17,7 @@ import org.faioffice.core.files.FileResult
 import org.faioffice.core.formats.FormatDetection
 import org.faioffice.core.formats.ModuleFamily
 import org.faioffice.core.formats.detectFormat
+import org.faioffice.engines.pdf.PdfDocument
 import org.faioffice.engines.pdf.PdfEngine
 import org.faioffice.engines.pdf.PdfError
 import org.faioffice.engines.pdf.PdfResult
@@ -214,6 +215,15 @@ class FileHub(
             }
         }
     }
+
+    /**
+     * Opens [ref] for the PDF viewer (P4.4) through the same engine and file access the routing uses, with
+     * [password] when the user gave one; the caller closes the document.
+     */
+    suspend fun openPdf(
+        ref: FileRef,
+        password: String? = null,
+    ): PdfResult<PdfDocument> = pdfEngine.open(access, ref, password)
 
     /** Lists [folder] once and reports its entry count and time (the 1 000-file check of P3.4). */
     suspend fun measure(folder: FileRef): FileResult<FolderListing> {

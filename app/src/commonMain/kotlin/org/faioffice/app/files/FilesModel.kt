@@ -14,6 +14,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import org.faioffice.app.pdf.PdfViewerModel
+import org.faioffice.app.shell.FileView
 import org.faioffice.app.shell.ShellNavigator
 import org.faioffice.core.files.FileError
 import org.faioffice.core.files.FileRef
@@ -24,6 +26,7 @@ import org.faioffice.core.library.EntryState
 import org.faioffice.core.library.LibraryFolder
 import org.faioffice.core.library.RecentEntry
 import org.faioffice.core.library.scanFolder
+import org.faioffice.engines.pdf.PdfError
 import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
@@ -158,7 +161,10 @@ class FilesModel(
                 keep(request)
                 pending -= request.ref
                 opened = request
-                navigator.openFile(request.ref)
+                // Already shown that way (a list opened it at once, maybe with its information page over it): kept.
+                val shown = navigator.viewsOf(request.ref)
+                val view = openViewFor(request, shown.firstOrNull())
+                if (view !in shown) navigator.openFile(request.ref, view)
                 refresh()
             }
 
@@ -173,17 +179,49 @@ class FilesModel(
         }
     }
 
-    /** Shows [ref]'s information page now and reads it again (a recent file or a file of an added folder). */
+    /**
+     * Shows [ref] now and reads it again (a recent file or a file of an added folder): a PDF ([format] as the list
+     * knows it) in the viewer, anything else on its information page.
+     */
     fun open(
         ref: FileRef,
         navigator: ShellNavigator,
+        format: FileFormat? = null,
     ) {
         val hub = services?.hub ?: return
         if (opened?.ref != ref) opened = null
         pending += ref
-        navigator.openFile(ref)
+        navigator.openFile(ref, if (format?.family == ModuleFamily.Pdf) FileView.Pdf else FileView.Info)
         hub.open(listOf(ref), OpenOrigin.Library)
     }
+
+    private var viewer: Pair<FileRef, PdfViewerModel>? = null
+
+    /**
+     * The viewer's model for [ref], opening it through the file channel; null without one (previews). One model is
+     * kept while its file stays open, so the document (and a password once given) outlives a visit to the information
+     * page; [keepViewerOf] closes it.
+     */
+    fun pdfViewer(ref: FileRef): PdfViewerModel? {
+        viewer?.let { (shown, model) -> if (shown == ref) return model }
+        val hub = services?.hub ?: return null
+        keepViewerOf(null)
+        return PdfViewerModel { password -> hub.openPdf(ref, password) }.also { viewer = ref to it }
+    }
+
+    /** Closes the viewer's document unless it belongs to [open] (the file the navigator still shows). */
+    fun keepViewerOf(open: FileRef?) {
+        val (shown, model) = viewer ?: return
+        if (shown == open) return
+        viewer = null
+        scope.launch { model.close() }
+    }
+
+    /** Name of [ref] as the app knows it: the read file, recent files or an added folder's listing. */
+    fun nameOf(ref: FileRef): String? =
+        opened?.takeIf { it.ref == ref }?.info?.name
+            ?: recents.firstOrNull { it.ref == ref }?.name
+            ?: families.values.firstNotNullOfOrNull { listing -> listing.items.firstOrNull { it.ref == ref }?.name }
 
     /**
      * Makes sure the page of [ref] has its data: after Android re-created the process the navigator still names the
@@ -297,6 +335,22 @@ class FilesModel(
         const val SESSION_LIMIT = 100
     }
 }
+
+/**
+ * How an opened file is shown (P4.4): a PDF in the viewer, unless this platform has no PDF engine (Web: the
+ * information page); a file that could not be read keeps the viewer when it was already shown there ([shown], a
+ * recent PDF that is gone: the viewer says so); anything else on its information page.
+ */
+fun openViewFor(
+    request: OpenRequest,
+    shown: FileView?,
+): FileView =
+    when {
+        request.pdf?.error is PdfError.NotAvailable -> FileView.Info
+        request.detection?.family == ModuleFamily.Pdf -> FileView.Pdf
+        request.detection == null && shown == FileView.Pdf -> FileView.Pdf
+        else -> FileView.Info
+    }
 
 /** The file screens' state for [services], kept across recomposition; changes run in the composition's scope. */
 @Composable

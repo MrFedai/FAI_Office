@@ -224,4 +224,29 @@ class PdfViewerStateTest {
             assertEquals(state.renderedHeight(1, milli), tiles.maxOf { it.top + it.height })
             assertTrue(state.renderedWidth(1, milli) > state.renderedHeight(1, milli))
         }
+
+    @Test
+    fun aSavedPositionComesBackAtTheFirstLayout() =
+        runTest {
+            // Process death (P4.4): the screen saved page, offset and zoom; a new state starts there.
+            val before = shown(FakePdfDocument(hundred))
+            before.zoomTo(before.scale * 2)
+            before.scrollToPage(41)
+            before.scrollBy(0f, 120f)
+            val saved = before.position
+            assertEquals(PdfFit.None, saved.fit)
+
+            val after = state(FakePdfDocument(hundred), hundred, backgroundScope)
+            after.startAt(saved)
+            after.setViewport(600f, 800f)
+            assertTrue(abs(after.scale - before.scale) < 0.001f, "zoom ${after.scale} vs ${before.scale}")
+            assertTrue(abs(after.scrollY - before.scrollY) < 0.5f, "offset ${after.scrollY} vs ${before.scrollY}")
+            assertEquals(before.currentPage, after.currentPage)
+
+            val fitPage = state(FakePdfDocument(hundred), hundred, backgroundScope)
+            fitPage.startAt(PdfViewerPosition(page = 7, fit = PdfFit.Page))
+            fitPage.setViewport(600f, 800f)
+            assertEquals(PdfFit.Page, fitPage.fit)
+            assertEquals(7, fitPage.currentPage)
+        }
 }
