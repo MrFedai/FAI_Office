@@ -91,7 +91,8 @@
     "switchHeight": 24,
     "switchThumb": 18,
     "pdfThumb": 96,
-    "dialogNarrow": 440
+    "dialogNarrow": 440,
+    "pdfSelectionHandle": 20
   },
   "breakpoints": {
     "medium": 600,
@@ -99,7 +100,10 @@
   },
   "alpha": {
     "disabled": 0.45,
-    "fileTint": 0.14
+    "fileTint": 0.14,
+    "pdfSelection": 0.28,
+    "pdfMatch": 0.3,
+    "pdfMatchCurrent": 0.55
   },
   "motion": {
     "hoverMs": 120,

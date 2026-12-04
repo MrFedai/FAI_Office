@@ -207,7 +207,7 @@ def generate(kit, office):
     out += kt_object(
         "FaiAlpha",
         "Opacities.",
-        [f"const val DISABLED = {alpha['disabled']}f", f"const val FILE_TINT = {alpha['fileTint']}f"],
+        [f"const val {re.sub(r'(?<!^)(?=[A-Z])', '_', k).upper()} = {v}f" for k, v in alpha.items()],
     )
 
     motion = office["motion"]

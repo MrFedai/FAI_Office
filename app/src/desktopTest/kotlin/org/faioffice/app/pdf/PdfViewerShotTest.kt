@@ -38,6 +38,8 @@ import org.faioffice.engines.pdf.PdfPageSize
 import org.faioffice.engines.pdf.PdfPageText
 import org.faioffice.engines.pdf.PdfRegion
 import org.faioffice.engines.pdf.PdfResult
+import org.faioffice.engines.pdf.PdfTextPosition
+import org.faioffice.engines.pdf.PdfTextSelection
 import org.jetbrains.skia.EncodedImageFormat
 import java.io.File
 import java.util.Locale
@@ -91,6 +93,11 @@ class PdfViewerShotTest {
             Triple("goto_invalid", manual, goToInvalid),
             Triple("doc_info", manual, ViewerStart(dialog = ViewerDialog.DocumentInfo)),
             Triple("link", manual, ViewerStart(dialog = ViewerDialog.ExternalLink(LINK))),
+            // P4.5: search with matches and without, a selection with its bar, a scan without text.
+            Triple("search", plain, ViewerStart(searchQuery = "musluğunu")),
+            Triple("search_none", plain, ViewerStart(searchQuery = "bulaşık makinesi")),
+            Triple("selection", plain, ViewerStart(selection = PaperDocument.SHOT_SELECTION)),
+            Triple("no_text", document(PaperDocument(12, scanned = true)), ViewerStart(searchQuery = "garanti")),
         )
 
     private fun shot(
@@ -184,11 +191,16 @@ class PdfViewerShotTest {
     }
 }
 
-/** A4 pages of paper with grey "text lines" between margins, the same in every tile and the placeholder. */
+/**
+ * A4 pages of paper with grey "text lines" between margins, the same in every tile and the placeholder. Their text
+ * (P4.5) is a Turkish manual's sentences, one per grey line, each character's box spread along its bar; a [scanned]
+ * document has pages without text.
+ */
 private class PaperDocument(
     override val pageCount: Int,
     private val formType: PdfFormType = PdfFormType.None,
     private val outline: List<PdfOutlineItem> = emptyList(),
+    private val scanned: Boolean = false,
 ) : PdfDocument {
     override suspend fun pageSize(index: Int): PdfResult<PdfPageSize> = PdfResult.Success(A4)
 
@@ -240,7 +252,8 @@ private class PaperDocument(
         return PdfResult.Success(PdfBitmap(region.width, region.height, pixels))
     }
 
-    override suspend fun pageText(index: Int): PdfResult<PdfPageText> = PdfResult.Failure(PdfError.Closed)
+    override suspend fun pageText(index: Int): PdfResult<PdfPageText> =
+        PdfResult.Success(if (scanned) PdfPageText(IntArray(0), DoubleArray(0)) else paperText(index))
 
     override suspend fun links(index: Int): PdfResult<List<PdfLink>> = PdfResult.Success(emptyList())
 
@@ -248,12 +261,60 @@ private class PaperDocument(
 
     override suspend fun close() = Unit
 
-    private companion object {
+    companion object {
         const val MARGIN = 72.0
         const val LINE_STEP = 16.0
         const val LINE_HEIGHT = 6.0
         const val PAPER = 0xFFFFFFFF.toInt()
         const val TEXT = 0xFF9AA0A8.toInt()
         const val HEADING = 0xFF3C4350.toInt()
+
+        val SENTENCES =
+            listOf(
+                "Kapağı açmadan önce fişi prizden çekin ve su musluğunu kapatın.",
+                "Deterjan çekmecesini ılık suyla yıkayın; kireç birikirse sirke kullanın.",
+                "Pompa filtresini ayda bir temizleyin, altına düz bir kap koyun.",
+                "Makineyi taşımadan önce taşıma cıvatalarını yeniden takın.",
+                "Uzun süre kullanmayacaksanız su musluğunu kapatıp kapağı aralık bırakın.",
+                "Hata kodu E03 görünürse tahliye hortumunun bükülmediğini denetleyin.",
+            )
+        private const val HEADING_TEXT = "Bakım ve temizlik"
+        private const val BOX_PAD = 3.0
+
+        /** The text of [page]: the heading line, then one sentence per grey line, lines joined by "\r\n". */
+        fun paperText(page: Int): PdfPageText {
+            val codePoints = ArrayList<Int>()
+            val boxes = ArrayList<Double>()
+            var line = 0
+            var top = (MARGIN / LINE_STEP).toInt() * LINE_STEP + LINE_STEP
+            while (top < A4.heightPt - MARGIN) {
+                val heading = line == 0
+                val sentence = if (heading) HEADING_TEXT else SENTENCES[(page + line) % SENTENCES.size]
+                val right = if (heading) A4.widthPt / 2 else A4.widthPt - MARGIN - ((top / LINE_STEP).toInt() % 5) * 18
+                val width = (right - MARGIN) / sentence.length
+                if (line > 0) {
+                    "\r\n".forEach {
+                        codePoints += it.code
+                        repeat(4) { boxes += 0.0 }
+                    }
+                }
+                sentence.forEachIndexed { i, char ->
+                    codePoints += char.code
+                    val left = MARGIN + i * width
+                    boxes += listOf(left, top - BOX_PAD, left + width, top + LINE_HEIGHT + BOX_PAD)
+                }
+                line++
+                top += LINE_STEP
+            }
+            return PdfPageText(codePoints.toIntArray(), boxes.toDoubleArray())
+        }
+
+        /** From "deterjan" on the second sentence line of page 1 to "cıvatalarını" three lines on. */
+        val SHOT_SELECTION: PdfTextSelection by lazy {
+            val text = paperText(0).text
+            val start = text.indexOf("Deterjan")
+            val end = text.indexOf("cıvatalarını") + "cıvatalarını".length - 1
+            PdfTextSelection(PdfTextPosition(0, start), PdfTextPosition(0, end))
+        }
     }
 }

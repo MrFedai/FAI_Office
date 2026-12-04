@@ -225,6 +225,7 @@ object FaiSize {
     val switchThumb = 18.dp
     val pdfThumb = 96.dp
     val dialogNarrow = 440.dp
+    val pdfSelectionHandle = 20.dp
 }
 
 /** Lower bounds of the window width classes (DESIGN.md, layout). */
@@ -240,6 +241,9 @@ object FaiBreakpoint {
 object FaiAlpha {
     const val DISABLED = 0.45f
     const val FILE_TINT = 0.14f
+    const val PDF_SELECTION = 0.28f
+    const val PDF_MATCH = 0.3f
+    const val PDF_MATCH_CURRENT = 0.55f
 }
 
 /** Durations and easing; reduced motion sets durations to 0. */

@@ -191,4 +191,19 @@
     <string name="viewer_link_title">Bağlantı açılsın mı?</string>
     <string name="viewer_link_body">Bu bağlantı FAI Office dışına çıkıyor. Adres tarayıcınızda ya da e-posta uygulamanızda açılır.</string>
     <string name="viewer_link_open">Bağlantıyı aç</string>
+    <string name="viewer_search">Ara</string>
+    <string name="viewer_search_field">Bu PDF'te ara</string>
+    <string name="viewer_search_count">%1$s / %2$s</string>
+    <string name="viewer_search_count_more">%1$s / %2$s+</string>
+    <string name="viewer_search_count_label">Eşleşme %1$s / %2$s</string>
+    <string name="viewer_search_none">Eşleşme yok</string>
+    <string name="viewer_search_searching">Aranıyor…</string>
+    <string name="viewer_search_previous">Önceki eşleşme</string>
+    <string name="viewer_search_next">Sonraki eşleşme</string>
+    <string name="viewer_search_accents">Aksanları yok say</string>
+    <string name="viewer_search_close">Aramayı kapat</string>
+    <string name="viewer_no_text">Bu sayfada metin yok</string>
+    <string name="viewer_copy">Kopyala</string>
+    <string name="viewer_select_page">Sayfayı seç</string>
+    <string name="viewer_selection_clear">Seçimi kaldır</string>
 </resources>

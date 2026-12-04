@@ -51,12 +51,15 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
@@ -89,7 +92,7 @@ import org.faioffice.app.resources.viewer_page
 import org.faioffice.app.resources.viewer_page_label
 import org.faioffice.app.resources.viewer_panels
 import org.faioffice.app.resources.viewer_read_only
-import org.faioffice.app.resources.viewer_search_soon
+import org.faioffice.app.resources.viewer_search
 import org.faioffice.app.shell.BackLayer
 import org.faioffice.app.shell.FaiIcon
 import org.faioffice.app.shell.FaiIcons
@@ -111,6 +114,7 @@ import org.faioffice.app.theme.FaiTheme
 import org.faioffice.core.files.FileRef
 import org.faioffice.core.formats.FileFormat
 import org.faioffice.engines.pdf.PdfFormType
+import org.faioffice.engines.pdf.PdfTextSelection
 import org.faioffice.engines.pdf.getOrNull
 import org.jetbrains.compose.resources.stringResource
 import kotlin.coroutines.CoroutineContext
@@ -127,6 +131,9 @@ data class ViewerStart(
     val dialog: ViewerDialog? = null,
     val goToText: String? = null,
     val checkGoTo: Boolean = false,
+    // P4.5: the search bar open with this query, a text selection shown.
+    val searchQuery: String? = null,
+    val selection: PdfTextSelection? = null,
 )
 
 /** The [ViewerStart] of viewers below; null in the app. */
@@ -207,12 +214,17 @@ fun PdfViewerScreen(
     val dialog = ui.dialog.value
     // Panels belong to the pages: none over a state card.
     val panel = ui.current?.takeIf { canvas != null }
-    // The canvas takes the focus again once a dialog closes (page keys and zoom keys work at once).
-    LaunchedEffect(canvas, dialog == null) { if (dialog == null) focus.requestFocus() }
+    val text = rememberViewerText(ready, canvas, start)
+    val searching = text?.search?.isOpen == true
+    // The canvas takes the focus again once a dialog or the search bar closes (page keys and zoom keys work at once).
+    LaunchedEffect(canvas, dialog == null, searching) { if (dialog == null && !searching) focus.requestFocus() }
     val phone = layout == ShellLayout.Phone
     val outline = ready?.let { rememberOutline(it) }
     val uriHandler = LocalUriHandler.current
     val scope = rememberCoroutineScope()
+
+    @Suppress("DEPRECATION") // LocalClipboard's ClipEntry has no common plain-text constructor yet
+    val clipboard = LocalClipboardManager.current
     val goTo: (Int) -> Unit = { page ->
         canvas?.scrollToPage(page)
         if (phone) ui.current = null
@@ -226,6 +238,7 @@ fun PdfViewerScreen(
         }
     }
     val onTap: (Offset) -> Unit = { point ->
+        text?.selection?.clear()
         val hit = canvas?.pagePointAt(point)
         if (canvas != null && hit != null) {
             scope.launch {
@@ -237,11 +250,14 @@ fun PdfViewerScreen(
     Box(modifier.fillMaxSize().background(FaiTheme.colors.bg)) {
         Column(
             Modifier.fillMaxSize().onKeyEvent { event ->
-                canvas != null && dialog == null && viewerKey(event, canvas, ui)
+                canvas != null && dialog == null && viewerKey(event, canvas, ui, text, scope, clipboard)
             },
         ) {
-            ViewerBar(view, status, canvas, ui)
+            ViewerBar(view, status, canvas, ui, text)
             if (ready?.formType == PdfFormType.XfaWithFallback) ReadOnlyNotice(layout)
+            if (text != null && searching && phone) {
+                PdfSearchBar(layout, text.search, { canvas?.currentPage ?: 0 }, text.search::close)
+            }
             // The shell keeps the content inside the horizontal safe area; the bottom inset stays under the page.
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 if (canvas != null && panel != null && !phone) {
@@ -253,7 +269,14 @@ fun PdfViewerScreen(
                     if (canvas != null) {
                         KeepPosition(view, canvas, position, resumed)
                         // The canvas takes the focus: zoom keys work at once, back keys reach the shell.
-                        PdfCanvas(canvas, Modifier.fillMaxSize().focusRequester(focus), onTap)
+                        PdfCanvas(
+                            canvas,
+                            Modifier.fillMaxSize().focusRequester(focus),
+                            onTap,
+                            text?.selection,
+                            text?.search,
+                        )
+                        if (text != null) ViewerTextOverlays(layout, text, canvas)
                         if (panel != null && phone) {
                             PanelOf(view, canvas, panel, outline, ui, goTo, follow, Modifier.fillMaxSize())
                         }
@@ -264,6 +287,8 @@ fun PdfViewerScreen(
                 }
             }
         }
+        if (searching) BackLayer(navigator) { text?.search?.close() }
+        if (text?.selection?.hasSelection == true) BackLayer(navigator) { text.selection.clear() }
         if (panel != null) BackLayer(navigator) { ui.current = null }
         if (dialog != null && canvas != null && ready != null) {
             BackLayer(navigator) { ui.dialog.value = null }
@@ -330,6 +355,9 @@ private fun viewerKey(
     event: KeyEvent,
     canvas: PdfViewerState,
     ui: ViewerUi,
+    text: ViewerText?,
+    scope: CoroutineScope,
+    clipboard: ClipboardManager,
 ): Boolean {
     if (event.type != KeyEventType.KeyDown) return false
     val ctrl = event.isCtrlPressed || event.isMetaPressed
@@ -354,9 +382,16 @@ private fun viewerKey(
             ui.dialog.value = ViewerDialog.GoToPage
         }
 
-        // Search arrives in P4.5: the key is taken so it does nothing else meanwhile.
         ViewerKey.Search -> {
-            Unit
+            text?.search?.open()
+        }
+
+        ViewerKey.Copy -> {
+            text?.copy(scope, clipboard)
+        }
+
+        ViewerKey.SelectAll -> {
+            text?.selection?.selectPage(canvas.currentPage)
         }
     }
     return true
@@ -401,7 +436,7 @@ private fun KeepPosition(
 /**
  * Viewer bar (DESIGN.md section 6, viewer chrome): `surface`, top bar height plus the status bar inset, a hairline
  * below. Back, panels (once the pages show), the file name (`pageTitle`, one line, ellipsis), "x / n" (`number`,
- * Mono, `text2`; read out as "Page x of n"; opens Go to page), search (disabled until P4.5) and the more menu (Open
+ * Mono, `text2`; read out as "Page x of n"; opens Go to page), search (P4.5: the search bar) and the more menu (Open
  * in another app, Document information, File information).
  */
 @Composable
@@ -410,6 +445,7 @@ private fun ViewerBar(
     status: PdfViewStatus,
     canvas: PdfViewerState?,
     ui: ViewerUi,
+    text: ViewerText?,
 ) {
     val colors = FaiTheme.colors
     val target = view.layout.controlHeight
@@ -455,7 +491,11 @@ private fun ViewerBar(
                     ui.dialog.value = ViewerDialog.GoToPage
                 }
             }
-            IconButton(FaiIcons.search, stringResource(Res.string.viewer_search_soon), target, enabled = false) {}
+            // P4.5: opens and closes the search bar once the pages show (Ctrl+F opens it too).
+            val searchOpen = text?.search?.isOpen == true
+            IconButton(FaiIcons.search, stringResource(Res.string.viewer_search), target, searchOpen, text != null) {
+                if (searchOpen) text?.search?.close() else text?.search?.open()
+            }
             MenuButton(FaiIcons.ellipsisVertical, stringResource(Res.string.viewer_more), target, menu)
         }
         Hairline()

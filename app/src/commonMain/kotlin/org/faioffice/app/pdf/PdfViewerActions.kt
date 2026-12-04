@@ -90,12 +90,13 @@ fun parsePageInput(
 }
 
 /** Desktop keys of the viewer screen (P4.4b), beside the canvas's zoom keys (Ctrl + plus / minus / 0 / 1 / 2). */
-enum class ViewerKey { PageDown, PageUp, FirstPage, LastPage, GoToPage, Search }
+enum class ViewerKey { PageDown, PageUp, FirstPage, LastPage, GoToPage, Search, Copy, SelectAll }
 
 /**
  * The viewer action of [key] with the modifiers held: Page Down / Page Up (a screen), Home / End and Ctrl + Home /
- * End (first / last page), Ctrl + G (go to page), Ctrl + F (search; no effect until P4.5). Meta stands for Ctrl
- * (macOS). Null for anything else, the zoom keys and Alt chords included, so they reach the canvas and the shell.
+ * End (first / last page), Ctrl + G (go to page), Ctrl + F (search, P4.5), Ctrl + C (copy the selection) and Ctrl + A
+ * (select all on the page in view). Meta stands for Ctrl (macOS). Null for anything else, the zoom keys and Alt
+ * chords included, so they reach the canvas and the shell.
  */
 fun viewerKeyFor(
     key: Key,
@@ -111,6 +112,8 @@ fun viewerKeyFor(
         Key.MoveEnd -> ViewerKey.LastPage
         Key.G -> ViewerKey.GoToPage.takeIf { ctrl }
         Key.F -> ViewerKey.Search.takeIf { ctrl }
+        Key.C -> ViewerKey.Copy.takeIf { ctrl }
+        Key.A -> ViewerKey.SelectAll.takeIf { ctrl }
         else -> null
     }
 }

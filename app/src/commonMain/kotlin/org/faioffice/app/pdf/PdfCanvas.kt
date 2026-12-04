@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import org.faioffice.app.theme.FaiSize
 import org.faioffice.app.theme.FaiSpace
 import org.faioffice.app.theme.FaiTheme
 import org.faioffice.engines.pdf.PdfDocument
@@ -99,13 +100,16 @@ fun rememberPdfViewerState(
  * Ctrl + wheel and Ctrl + plus / minus, fit page (Ctrl + 0), 100 % (Ctrl + 1) and fit width (Ctrl + 2). Pages are
  * drawn from the tile cache of [state] over low-resolution placeholders; rendering happens off the main thread
  * ([PdfViewerState]). The viewer screen around it (bars, panels, states) is P4.4; a single tap goes to [onTap]
- * (viewport pixels: the screen's links).
+ * (viewport pixels: the screen's links). P4.5: with [selection] the text layer's gestures and highlight join it
+ * (PdfTextLayer.kt), and the matches of [search] are drawn over the pages.
  */
 @Composable
 fun PdfCanvas(
     state: PdfViewerState,
     modifier: Modifier = Modifier,
     onTap: ((Offset) -> Unit)? = null,
+    selection: PdfSelectionState? = null,
+    search: PdfSearchState? = null,
 ) {
     val colors = FaiTheme.colors
     val scope = rememberCoroutineScope()
@@ -113,10 +117,24 @@ fun PdfCanvas(
     LaunchedEffect(state) { state.run() }
     val vertical = rememberScrollableState { delta -> state.scrollBy(0f, delta).y }
     val horizontal = rememberScrollableState { delta -> state.scrollBy(delta, 0f).x }
+    val textColors = remember(colors) { TextLayerColors(colors) }
+    val density = LocalDensity.current
+    val handleRadius = with(density) { FaiSize.pdfSelectionHandle.toPx() / 2 }
+    val handleReach = with(density) { FaiSize.touchMin.toPx() / 2 }
+    val line = with(density) { FaiSize.border.toPx() }
+    val textGestures =
+        if (selection == null) {
+            Modifier
+        } else {
+            Modifier
+                .pointerInput(state, selection) { mouseSelection(state, selection, tap) }
+                .pointerInput(state, selection) { touchSelection(state, selection, handleRadius, handleReach) }
+        }
     Canvas(
         modifier
             .clipToBounds()
             .onSizeChanged { state.setViewport(it.width.toFloat(), it.height.toFloat()) }
+            .then(textGestures)
             .pointerInput(state) { ctrlWheelZoom(state) }
             .pointerInput(state) { pinchZoom(state) }
             .pointerInput(state) {
@@ -128,7 +146,10 @@ fun PdfCanvas(
             .scrollable(horizontal, Orientation.Horizontal, reverseDirection = true)
             .onKeyEvent { zoomKey(state, it) }
             .focusable(),
-    ) { drawPdf(state, colors.bg, colors.surface) }
+    ) {
+        drawPdf(state, colors.bg, colors.surface)
+        drawTextLayer(state, selection, search, textColors, handleRadius, line)
+    }
 }
 
 /** Ctrl + wheel (Cmd + wheel on macOS) zooms around the pointer; the plain wheel scrolls (the scrollables). */

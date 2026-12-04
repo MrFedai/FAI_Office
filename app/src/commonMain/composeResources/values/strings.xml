@@ -191,4 +191,19 @@
     <string name="viewer_link_title">Open this link?</string>
     <string name="viewer_link_body">This link leads outside FAI Office. The address opens in your browser or mail app.</string>
     <string name="viewer_link_open">Open link</string>
+    <string name="viewer_search">Search</string>
+    <string name="viewer_search_field">Search in this PDF</string>
+    <string name="viewer_search_count">%1$s / %2$s</string>
+    <string name="viewer_search_count_more">%1$s / %2$s+</string>
+    <string name="viewer_search_count_label">Match %1$s of %2$s</string>
+    <string name="viewer_search_none">No matches</string>
+    <string name="viewer_search_searching">Searching…</string>
+    <string name="viewer_search_previous">Previous match</string>
+    <string name="viewer_search_next">Next match</string>
+    <string name="viewer_search_accents">Ignore accents</string>
+    <string name="viewer_search_close">Close search</string>
+    <string name="viewer_no_text">No text on this page</string>
+    <string name="viewer_copy">Copy</string>
+    <string name="viewer_select_page">Select page</string>
+    <string name="viewer_selection_clear">Clear selection</string>
 </resources>

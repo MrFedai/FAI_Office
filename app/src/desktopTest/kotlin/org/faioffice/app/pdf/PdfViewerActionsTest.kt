@@ -76,6 +76,11 @@ class PdfViewerActionsTest {
         assertEquals(ViewerKey.Search, viewerKeyFor(Key.F, ctrl = true, alt = false, shift = false))
         assertNull(viewerKeyFor(Key.G, ctrl = false, alt = false, shift = false), "plain G types nothing here")
         assertNull(viewerKeyFor(Key.F, ctrl = false, alt = false, shift = false))
+        // P4.5: Ctrl + C copies the selection, Ctrl + A selects the page; plain C and A type nothing here.
+        assertEquals(ViewerKey.Copy, viewerKeyFor(Key.C, ctrl = true, alt = false, shift = false))
+        assertEquals(ViewerKey.SelectAll, viewerKeyFor(Key.A, ctrl = true, alt = false, shift = false))
+        assertNull(viewerKeyFor(Key.C, ctrl = false, alt = false, shift = false))
+        assertNull(viewerKeyFor(Key.A, ctrl = false, alt = false, shift = false))
         assertNull(viewerKeyFor(Key.PageDown, ctrl = true, alt = false, shift = false), "Ctrl+PageDown is not a page")
         // The canvas's zoom keys and the shell's back keys pass through.
         for (zoom in listOf(Key.Equals, Key.Plus, Key.Minus, Key.Zero, Key.One, Key.Two, Key.NumPadAdd)) {

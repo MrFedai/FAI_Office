@@ -4,7 +4,7 @@ Extends the shared design base `claude-ortak/tasarim/TEMEL.md` (kit v1.0, tokens
 the office-specific parts are written here; everything else follows TEMEL. Where the two disagree, this file wins.
 Status: approved by the owner (P2.4, 2026-11-18). File screen patterns (section 6, "File screens", P3.8,
 2026-11-22): approved by the owner (2026-11-22). PDF viewer patterns (section 6, "PDF viewer", P4.4a, and "PDF viewer panels and
-dialogs", P4.4b): proposed, waiting for the owner's approval.
+dialogs", P4.4b): proposed, waiting for the owner's approval. PDF search and selection (section 6, P4.5): proposed.
 
 ## 1. Identity
 
@@ -344,6 +344,56 @@ a token; two sizes were added to `office.tokens.json`: `pdfThumb` 96 (thumbnail 
   until search arrives in P4.5** (decision: the disabled search button cannot take the focus, so the key is taken and
   left quiet rather than opening something else). Keys are off while a dialog is open.
 
+### PDF search and selection (P4.5, proposed)
+
+Code: `screens/PdfViewerSearch.kt` (search bar, selection bar, no-text notice), `pdf/PdfSearchState.kt` and
+`pdf/PdfSelection.kt` (state), `pdf/PdfTextLayer.kt` (highlight and gestures on the canvas); the matching and
+selection rules are plain Kotlin in `engines/pdf` (`PdfTextSearch.kt`, `PdfTextSelection.kt`). Every value is a
+token; added to `office.tokens.json`: `pdfSelectionHandle` 20 and the opacities `pdfSelection` 0.28, `pdfMatch` 0.3,
+`pdfMatchCurrent` 0.55. Supersedes the "disabled until P4.5" notes on the search button and Ctrl+F above.
+
+- **Search button:** enabled once the pages show, `primarySoft` while the bar is open ("Search"); it and Ctrl+F open
+  the bar, the button closes it again. Back, Esc and ✕ close it (a back layer); the canvas takes the focus back.
+- **Search bar placement (decision):** on medium and wider layouts a **floating card at the top end of the canvas**
+  (as a browser's find bar): `surface`, `border2` line, shadow 8, radius `card`, padding 12 from the canvas edges, up
+  to `dialogNarrow` wide; row 1 field, count, previous, next, ✕; row 2 the accents chip. On a **phone** a **strip
+  docked under the viewer bar** (`surface`, hairline below): the field and ✕, then the chip, the count and previous /
+  next. The pages stay visible under both; nothing dims.
+- **Field:** search sign (`iconSmall`, `muted`), the query (`body`, `text`, hint "Search in this PDF" in `muted`),
+  control height, `input` fill, radius `control`, `border2` line, `primary` while focused. It takes the focus when the
+  bar opens. Typing searches again after a pause of `stateMs` (220 ms); Enter goes to the next match, Shift+Enter to
+  the previous one.
+- **Count:** "x / n" (`number`, Mono, `text2`, read out "Match x of n", polite live region); "n+" when the search
+  stopped at its limit (5 000 matches); "Searching…" (`small`, `text2`) until the first match; "No matches" once every
+  page is searched; nothing while the field is empty. The count grows while pages stream in.
+- **Previous / next:** icon buttons (`arrow-up`, `arrow-down`), disabled (45 %) without matches; they wrap round.
+- **Ignore accents:** a chip with check box semantics, radius 999, `primarySoft` and `primaryInk` with a
+  `circle-check` sign when on, `border` outline and `text2` when off. Case is always folded the Turkish way (İ = i,
+  I = ı); with the chip on, letters also lose their marks (ş = s, ğ = g, é = e), ı = i (so INFO finds info), and
+  Arabic short vowels and the hamza forms of alef are ignored.
+- **Search order:** from the page in view to the end, then from the first page; the first match found is the current
+  one and scrolls into view (the upper third of the canvas when it was out of view). Pages are searched one by one on
+  the engine thread; a new query, closing the bar or leaving the viewer cancels the rest.
+- **Match highlight (decision):** every match on the canvas in `warn` at `pdfMatch` (a highlighter's amber over the
+  white page), the current one at `pdfMatchCurrent` with a `warn` line (`border`). Amber, not blue: blue is the
+  selection, and a match must stay distinct from it when both show. Noted for the owner, as `warn` is a status colour.
+- **Selection:** `primary` at `pdfSelection` over the selected characters, one rectangle per line. **Desktop:** a
+  mouse drag selects (past the edge of the canvas it scrolls along), a double click selects a word, Shift+click
+  extends the selection; a click without a drag clears it and still follows a link. The mouse no longer zooms on
+  double click (Ctrl + wheel and the keys still do). **Touch:** a long press selects the word and a drag before
+  lifting extends it; then two handles (`primary` circles of `pdfSelectionHandle` with a stem, a 44 touch reach)
+  drag either end. Scroll, pinch, tap (links) and the double tap zoom are unchanged. A selection may run across
+  pages; Ctrl+A selects all on the page in view, Ctrl+C copies, back / Esc clears it.
+- **Selection bar:** while text is selected, a floating card at the bottom centre of the canvas, above the navigation
+  bar: `surface`, `border2`, shadow 8, radius `card`, padding 4: Copy (primary), Select page (secondary), ✕ "Clear
+  selection". Copy puts the text on the clipboard, lines joined with line breaks and pages with one more.
+- **No text on this page:** a scan without a text layer: a floating pill at the bottom centre of the canvas (above
+  the selection bar when both show): `surface`, `border2`, shadow 8, `info` sign and "No text on this page" (`small`,
+  `text2`), read out politely. It shows for the page in view when a selection gesture lands on it or the open search
+  found it without text.
+- **Memory:** the search keeps only its matches (their rectangles), never a page's text; the selection keeps the texts
+  of at most four pages. Nothing is added to the tile cache's budget.
+
 ## 7. Document view vs edit mode (touch)
 
 - Documents open in **view mode** (spec 10): full-width page, top bar with title, a small toolbar (search, zoom,
@@ -396,5 +446,7 @@ PDF viewer shots (`PdfViewerShotTest`, P4.4a): `<theme>_<size>_pdf_<state>_<lang
 `tr`, at 390x844 and 1920x950 over the sample library's long Turkish PDF name, engine scripted with the corpus's
 typed errors: `viewer` (148 pages), `viewer_read_only`, `loading`, `password`, `password_wrong`, `damaged`,
 `unsupported`, `missing`, `permission`; P4.4b adds `thumbnails`, `outline`, `outline_empty`, `goto`,
-`goto_invalid`, `doc_info`, `link` over a 148-page manual with a real-length Turkish outline (128 shots);
+`goto_invalid`, `doc_info`, `link` over a 148-page manual with a real-length Turkish outline (128 shots); P4.5 adds
+`search` (matches), `search_none`, `selection` (highlight and selection bar) and `no_text` (a scan) over pages
+whose grey lines carry a Turkish manual's sentences (160 shots);
 `ci/ux-cekim.sh` runs them.
