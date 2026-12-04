@@ -120,6 +120,7 @@ internal fun ViewerDialogFrame(
     val phone = layout == ShellLayout.Phone
     val radius = FaiRadius.modal
     val shape = if (phone) RoundedCornerShape(topStart = radius, topEnd = radius) else RoundedCornerShape(radius)
+    val width = if (phone) Modifier.fillMaxWidth() else Modifier.widthIn(max = FaiSize.dialogNarrow).fillMaxWidth()
     val outside = remember { MutableInteractionSource() }
     val inside = remember { MutableInteractionSource() }
     Box(
@@ -132,7 +133,7 @@ internal fun ViewerDialogFrame(
     ) {
         Column(
             Modifier
-                .then(if (phone) Modifier.fillMaxWidth() else Modifier.widthIn(max = FaiSize.dialogNarrow).fillMaxWidth())
+                .then(width)
                 .shadow(FaiSpace.s8, shape)
                 .background(colors.surface, shape)
                 .border(FaiSize.border, colors.border2, shape)
@@ -343,7 +344,8 @@ internal fun ExternalLinkDialog(
         dismiss,
         actions = {
             SecondaryButton(stringResource(Res.string.action_cancel), null, layout.controlHeight, dismiss)
-            PrimaryButton(stringResource(Res.string.viewer_link_open), FaiIcons.externalLink, layout.controlHeight, open)
+            val label = stringResource(Res.string.viewer_link_open)
+            PrimaryButton(label, FaiIcons.externalLink, layout.controlHeight, open)
         },
     ) {
         BasicText(stringResource(Res.string.viewer_link_body), style = body.copy(color = colors.text2))

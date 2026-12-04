@@ -319,7 +319,8 @@ private fun PanelOf(
 @Composable
 private fun rememberOutline(ready: PdfViewStatus.Ready): List<OutlineRow>? {
     val outline by produceState<List<OutlineRow>?>(null, ready.document) {
-        value = ready.document.outline().getOrNull()?.flatten() ?: emptyList()
+        val items = ready.document.outline().getOrNull()
+        value = items?.flatten() ?: emptyList()
     }
     return outline
 }
@@ -333,13 +334,30 @@ private fun viewerKey(
     if (event.type != KeyEventType.KeyDown) return false
     val ctrl = event.isCtrlPressed || event.isMetaPressed
     when (viewerKeyFor(event.key, ctrl, event.isAltPressed, event.isShiftPressed) ?: return false) {
-        ViewerKey.PageDown -> canvas.scrollByScreens(1)
-        ViewerKey.PageUp -> canvas.scrollByScreens(-1)
-        ViewerKey.FirstPage -> canvas.scrollToPage(0)
-        ViewerKey.LastPage -> canvas.scrollToPage(canvas.pageCount - 1)
-        ViewerKey.GoToPage -> ui.dialog.value = ViewerDialog.GoToPage
+        ViewerKey.PageDown -> {
+            canvas.scrollByScreens(1)
+        }
+
+        ViewerKey.PageUp -> {
+            canvas.scrollByScreens(-1)
+        }
+
+        ViewerKey.FirstPage -> {
+            canvas.scrollToPage(0)
+        }
+
+        ViewerKey.LastPage -> {
+            canvas.scrollToPage(canvas.pageCount - 1)
+        }
+
+        ViewerKey.GoToPage -> {
+            ui.dialog.value = ViewerDialog.GoToPage
+        }
+
         // Search arrives in P4.5: the key is taken so it does nothing else meanwhile.
-        ViewerKey.Search -> Unit
+        ViewerKey.Search -> {
+            Unit
+        }
     }
     return true
 }

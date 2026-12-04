@@ -213,13 +213,16 @@ private fun OutlineList(
     modifier: Modifier,
 ) {
     when {
-        outline == null -> Box(modifier.fillMaxWidth())
-        outline.isEmpty() -> OutlineEmpty(modifier)
+        outline == null -> {
+            Box(modifier.fillMaxWidth())
+        }
+
+        outline.isEmpty() -> {
+            OutlineEmpty(modifier)
+        }
+
         else -> {
-            LazyColumn(
-                modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(FaiSpace.s6),
-            ) {
+            LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(FaiSpace.s6)) {
                 itemsIndexed(outline) { _, row -> OutlineEntry(row) { follow(row) } }
             }
         }

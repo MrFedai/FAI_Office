@@ -124,8 +124,7 @@ fun PdfCanvas(
                     onTap = { tap.value?.invoke(it) },
                     onDoubleTap = { scope.launch { state.toggleZoom(it) } },
                 )
-            }
-            .scrollable(vertical, Orientation.Vertical, reverseDirection = true)
+            }.scrollable(vertical, Orientation.Vertical, reverseDirection = true)
             .scrollable(horizontal, Orientation.Horizontal, reverseDirection = true)
             .onKeyEvent { zoomKey(state, it) }
             .focusable(),
