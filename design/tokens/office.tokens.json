@@ -89,7 +89,9 @@
     "detailLabel": 136,
     "switchWidth": 40,
     "switchHeight": 24,
-    "switchThumb": 18
+    "switchThumb": 18,
+    "pdfThumb": 96,
+    "dialogNarrow": 440
   },
   "breakpoints": {
     "medium": 600,

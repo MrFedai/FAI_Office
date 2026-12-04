@@ -223,6 +223,8 @@ object FaiSize {
     val switchWidth = 40.dp
     val switchHeight = 24.dp
     val switchThumb = 18.dp
+    val pdfThumb = 96.dp
+    val dialogNarrow = 440.dp
 }
 
 /** Lower bounds of the window width classes (DESIGN.md, layout). */

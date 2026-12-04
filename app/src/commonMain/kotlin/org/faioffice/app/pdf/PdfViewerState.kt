@@ -161,6 +161,13 @@ class PdfViewerState(
         )
     private var visibleTiles: List<TileKey> = emptyList()
 
+    /**
+     * Pages whose thumbnails show now (the thumbnail panel, P4.4b). Their thumbnail is the page placeholder
+     * ([TileKey.placeholder], [PLACEHOLDER_PX]): asked for after the visible tiles and kept in the one tile cache,
+     * so the panel adds no second cache and at most the placeholders of the pages it shows.
+     */
+    var thumbnailPages: List<Int> by mutableStateOf(emptyList())
+
     /** Bytes held by the tile cache now. */
     val cacheBytes: Long get() = cache.bytes
 
@@ -254,6 +261,25 @@ class PdfViewerState(
         clamp()
     }
 
+    /** Page Down / Page Up: one viewport height less one gap ([pages] negative goes up). */
+    fun scrollByScreens(pages: Int) {
+        scrollBy(0f, pages * max(viewportHeight - layout.gapPx, 1f))
+    }
+
+    /**
+     * The page under [point] (viewport pixels) and the point on it in page points from its top left corner (the
+     * space of link rectangles); null between or beside pages.
+     */
+    fun pagePointAt(point: Offset): PdfPagePoint? {
+        if (viewportWidth <= 0f) return null
+        val y = scrollY + point.y
+        val page = layout.pageAt(y, scale)
+        val xPt = (scrollX + point.x - layout.pageLeft(page, scale, viewportWidth)) / scale
+        val yPt = (y - layout.pageTop(page, scale)) / scale
+        if (xPt < 0f || yPt < 0f || xPt > layout.widthPt(page) || yPt > layout.heightPt(page)) return null
+        return PdfPagePoint(page, xPt.toDouble(), yPt.toDouble())
+    }
+
     /** Multiplies the zoom by [factor], keeping the point at [anchor] (viewport pixels) where it is. */
     fun zoomBy(
         factor: Float,
@@ -312,8 +338,9 @@ class PdfViewerState(
                     settle(value)
                 }
             }
-            snapshotFlow { RequestInputs(scrollX, scrollY, scale, renderMilli, viewportWidth, viewportHeight) }
-                .collect { requestVisible() }
+            snapshotFlow {
+                RequestInputs(scrollX, scrollY, scale, renderMilli, viewportWidth, viewportHeight, thumbnailPages)
+            }.collect { requestVisible() }
         }
 
     /** Stops all rendering and drops the cached images (the canvas left the screen). */
@@ -330,9 +357,13 @@ class PdfViewerState(
         val milli: Int,
         val width: Float,
         val height: Float,
+        val thumbnails: List<Int>,
     )
 
-    /** Asks the loader for the placeholders and tiles of the visible pages, then the neighbours' placeholders. */
+    /**
+     * Asks the loader for the placeholders and tiles of the visible pages, then the placeholders of the shown
+     * thumbnails ([thumbnailPages]), then the neighbours' placeholders.
+     */
     internal fun requestVisible() {
         if (viewportWidth <= 0f || renderMilli == 0) return
         val pages = layout.pagesBetween(scrollY, scrollY + viewportHeight, scale)
@@ -346,6 +377,9 @@ class PdfViewerState(
             }
         }
         wanted += tiles
+        for (page in thumbnailPages) {
+            if (page in 0 until pageCount && page !in pages) wanted += TileKey.placeholder(page)
+        }
         if (!pages.isEmpty()) {
             val before = max(0, pages.first - PREFETCH_PAGES) until pages.first
             val after = pages.last + 1..min(pageCount - 1, pages.last + PREFETCH_PAGES)

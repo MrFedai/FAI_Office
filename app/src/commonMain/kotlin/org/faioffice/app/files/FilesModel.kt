@@ -273,6 +273,26 @@ class FilesModel(
         families[family] = FamilyListing(fromRecents + found, loading = false, skipped, truncated)
     }
 
+    /**
+     * The page the viewer last showed of [ref] (P4.4: a PDF reopens there); null when none was noted or the file is
+     * not in recent files ("Remember recent files" off keeps none).
+     */
+    suspend fun lastPage(ref: FileRef): Int? =
+        library?.store?.lastPage(ref) ?: session.firstOrNull { it.ref == ref }?.lastPage
+
+    /** Notes [page] as the last one shown of [ref] (see [lastPage]); the lists are not read again. */
+    fun saveLastPage(
+        ref: FileRef,
+        page: Int,
+    ) {
+        val lib = library
+        if (lib == null) {
+            session = session.map { if (it.ref == ref) it.copy(lastPage = page) else it }
+            return
+        }
+        scope.launch { lib.setLastPage(ref, page) }
+    }
+
     fun openFiles(): Boolean = actions.openFiles()
 
     fun addFolder(): Boolean = actions.addFolder()
@@ -324,6 +344,7 @@ class FilesModel(
                 info.size,
                 Clock.System.now().toEpochMilliseconds(),
                 old?.pinned ?: false,
+                old?.lastPage,
             )
         session = (listOf(entry) + session.filter { it.ref != request.ref }).take(SESSION_LIMIT)
     }

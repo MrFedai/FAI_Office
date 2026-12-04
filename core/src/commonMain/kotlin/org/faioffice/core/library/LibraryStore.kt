@@ -74,11 +74,33 @@ class LibraryStore(
             load()
             if (!data.rememberRecent) return true
             val old = data.recents.firstOrNull { it.ref == ref }
-            val entry = RecentEntry(ref, name, format, size, clock(), old?.pinned ?: false)
+            val entry = RecentEntry(ref, name, format, size, clock(), old?.pinned ?: false, old?.lastPage)
             val all = listOf(entry) + data.recents.filter { it.ref != ref }
             var unpinned = 0
             val kept = all.filter { it.pinned || ++unpinned <= MAX_UNPINNED }
             mutate(data.copy(recents = kept))
+        }
+
+    /** The page the viewer last showed of [ref] ([RecentEntry.lastPage]); null when it is not in recent files. */
+    suspend fun lastPage(ref: FileRef): Int? =
+        mutex.withLock {
+            load()
+            data.recents.firstOrNull { it.ref == ref }?.lastPage
+        }
+
+    /**
+     * Notes [page] as the last one shown of [ref] (P4.4: a PDF reopens there). Only for a file in recent files and
+     * while "Remember recent files" is on; the order and the opened time stay. An unchanged page is not written again.
+     */
+    suspend fun setLastPage(
+        ref: FileRef,
+        page: Int,
+    ): Boolean =
+        mutex.withLock {
+            load()
+            val old = data.recents.firstOrNull { it.ref == ref }
+            if (!data.rememberRecent || old == null || page < 0 || old.lastPage == page) return true
+            mutate(data.copy(recents = data.recents.map { if (it.ref == ref) it.copy(lastPage = page) else it }))
         }
 
     suspend fun remove(ref: FileRef): Boolean =

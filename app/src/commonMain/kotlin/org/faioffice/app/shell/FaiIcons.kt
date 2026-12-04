@@ -256,6 +256,8 @@ object FaiIcons {
     }
 
     val info: ImageVector by lazy { lucide("info", circle(12f, 12f, 10f), "M12 16v-4", "M12 8h.01") }
+
+    val hash: ImageVector by lazy { lucide("hash", "M4 9h16", "M4 15h16", "M10 3 8 21", "M16 3l-2 18") }
 }
 
 /** Navigation icon of each destination. */

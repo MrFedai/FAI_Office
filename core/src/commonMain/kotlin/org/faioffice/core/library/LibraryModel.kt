@@ -7,7 +7,10 @@ import org.faioffice.core.files.FileRef
 import org.faioffice.core.formats.FileFormat
 import org.faioffice.core.formats.ModuleFamily
 
-/** One recent file. [format] comes from detection when it was opened; [family] follows from it. */
+/**
+ * One recent file. [format] comes from detection when it was opened; [family] follows from it. [lastPage]: the page
+ * (from 0) the viewer showed when the file was last left (PDF, P4.4); null when none was noted.
+ */
 data class RecentEntry(
     val ref: FileRef,
     val name: String,
@@ -15,6 +18,7 @@ data class RecentEntry(
     val size: Long?,
     val lastOpenedEpochMillis: Long,
     val pinned: Boolean,
+    val lastPage: Int? = null,
 ) {
     val family: ModuleFamily get() = format.family
 }

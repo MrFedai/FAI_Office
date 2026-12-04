@@ -39,6 +39,12 @@ class FileLibrary(
         return ref !in sync.failed && ref !in sync.dropped
     }
 
+    /** Notes the page the viewer last showed (no grant changes: the entry stays as it is). */
+    suspend fun setLastPage(
+        ref: FileRef,
+        page: Int,
+    ): Boolean = store.setLastPage(ref, page)
+
     suspend fun remove(ref: FileRef): Boolean = store.remove(ref).also { syncGrants(releaseUnwanted = it) }
 
     suspend fun removeFolder(ref: FileRef): Boolean = store.removeFolder(ref).also { syncGrants(releaseUnwanted = it) }

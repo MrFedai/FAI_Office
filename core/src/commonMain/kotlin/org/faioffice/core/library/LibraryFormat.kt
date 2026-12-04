@@ -10,13 +10,19 @@ import org.faioffice.core.formats.FileFormat
  * Text form of the store file: UTF-8, one record per line, fields separated by a tab, `\`-escaped (`\\`, `\t`,
  * `\n`, `\r`). The first line is `FAI-LIBRARY <version>`.
  *
- * Version 2 (current): `remember<TAB>0|1`, `recent<TAB>ref<TAB>name<TAB>format<TAB>size|-<TAB>opened<TAB>pinned(0|1)`
- * (newest first), `folder<TAB>ref<TAB>name<TAB>added`.
+ * Version 3 (current): `remember<TAB>0|1`,
+ * `recent<TAB>ref<TAB>name<TAB>format<TAB>size|-<TAB>opened<TAB>pinned(0|1)<TAB>lastPage|-` (newest first),
+ * `folder<TAB>ref<TAB>name<TAB>added`.
+ * Version 2: `recent` lines without the `lastPage` field (no page noted).
  * Version 1: only `recent` lines, without the `pinned` field; no switch, no folders (remembering on, nothing pinned).
  */
 internal object LibraryFormat {
-    const val VERSION = 2
+    const val VERSION = 3
     private const val MAGIC = "FAI-LIBRARY"
+    private const val NONE = "-"
+
+    /** Fields of a `recent` line in version 1; every later version adds one. */
+    private const val RECENT_FIELDS_V1 = 6
 
     fun encode(data: LibraryData): ByteArray {
         val out = StringBuilder()
@@ -37,6 +43,7 @@ internal object LibraryFormat {
                         e.size?.toString() ?: "-",
                         e.lastOpenedEpochMillis.toString(),
                         if (e.pinned) "1" else "0",
+                        e.lastPage?.toString() ?: NONE,
                     ).joinToString("\t"),
                 ).append('\n')
         }
@@ -79,7 +86,12 @@ internal object LibraryFormat {
         f: List<String>,
         version: Int,
     ): RecentEntry? {
-        if (f.size != if (version >= 2) 7 else 6) return null
+        if (f.size != RECENT_FIELDS_V1 + version - 1) return null
+        val lastPage =
+            when {
+                version < 3 || f[7] == NONE -> null
+                else -> f[7].toIntOrNull()?.takeIf { it >= 0 } ?: return null
+            }
         val ref = FileRef.parse(unescape(f[1]) ?: return null) ?: return null
         val size = if (f[4] == "-") null else f[4].toLongOrNull() ?: return null
         return RecentEntry(
@@ -89,6 +101,7 @@ internal object LibraryFormat {
             size = size,
             lastOpenedEpochMillis = f[5].toLongOrNull() ?: return null,
             pinned = version >= 2 && f[6] == "1",
+            lastPage = lastPage,
         )
     }
 

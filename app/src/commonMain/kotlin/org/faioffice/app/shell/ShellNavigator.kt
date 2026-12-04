@@ -4,11 +4,13 @@
 package org.faioffice.app.shell
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -49,8 +51,20 @@ class ShellNavigator(
     /** The views [ref] is open in, bottom first (the viewer under its information page); empty when it is not open. */
     fun viewsOf(ref: FileRef): List<FileView> = if (openedFile == ref) views.toList() else emptyList()
 
-    /** True when [back] has an entry to return to (an open file or a destination below the top). */
-    val canGoBack: Boolean get() = openedFile != null || stack.size > 1
+    /** Layers over the current view that back closes first (a viewer panel or dialog), the one added last on top. */
+    private val layers = mutableStateListOf<() -> Unit>()
+
+    /**
+     * Adds a layer over the current view (a panel or dialog, P4.4b): [back] (system back, Esc, Alt+Left) calls
+     * [close] instead of leaving the view while it is there. Answers the function that removes it again.
+     */
+    fun addBackLayer(close: () -> Unit): () -> Unit {
+        layers.add(close)
+        return { layers.remove(close) }
+    }
+
+    /** True when [back] has an entry to return to (a layer, an open file or a destination below the top). */
+    val canGoBack: Boolean get() = layers.isNotEmpty() || openedFile != null || stack.size > 1
 
     /** Back stack, bottom (root) first. */
     val entries: List<Destination> get() = stack.toList()
@@ -99,10 +113,15 @@ class ShellNavigator(
     }
 
     /**
-     * Back: the open file's previous view (its viewer under the information page), else closes the open file, else
-     * returns to the previous destination; false at the root (the system handles back).
+     * Back: closes the top layer ([addBackLayer]), else the open file's previous view (its viewer under the
+     * information page), else closes the open file, else returns to the previous destination; false at the root (the
+     * system handles back).
      */
     fun back(): Boolean {
+        layers.lastOrNull()?.let { close ->
+            close()
+            return true
+        }
         if (openedFile != null) {
             if (views.size > 1) views.removeAt(views.lastIndex) else closeFile()
             return true
@@ -155,3 +174,19 @@ class ShellNavigator(
 @Composable
 fun rememberShellNavigator(root: Destination = Destination.Home): ShellNavigator =
     rememberSaveable(saver = ShellNavigator.Saver) { ShellNavigator(root) }
+
+/**
+ * While in the composition: back (system back, Esc, Alt+Left) runs [close] instead of leaving the view
+ * ([ShellNavigator.addBackLayer]). Composed later = on top.
+ */
+@Composable
+fun BackLayer(
+    navigator: ShellNavigator,
+    close: () -> Unit,
+) {
+    val current by rememberUpdatedState(close)
+    DisposableEffect(navigator) {
+        val remove = navigator.addBackLayer { current() }
+        onDispose { remove() }
+    }
+}

@@ -207,7 +207,7 @@ abstract class LibraryStoreContract {
             assertTrue(s.setPinned(a, true), "pin after migration reaches the disk")
             assertTrue(s.setPinned(win, true), "pin of the Windows path reaches the disk")
             val text = assertNotNull(f.readStore(), "store written").decodeToString()
-            assertTrue(text.startsWith("FAI-LIBRARY 2\n"), text)
+            assertTrue(text.startsWith("FAI-LIBRARY ${LibraryFormat.VERSION}\n"), text)
             val again = store().recents()
             assertEquals(listOf(true, false, true), again.map { it.pinned }, "pins survive a restart:\n$text")
             assertEquals(recents.map { it.ref }, again.map { it.ref }, "refs survive the v2 rewrite:\n$text")
@@ -266,6 +266,87 @@ abstract class LibraryStoreContract {
         run {
             assertEquals(emptyList(), store().recents())
             assertNull(f.readDamaged())
+        }
+
+    @Test
+    fun migratesFromVersion2WithoutLastPage() =
+        run {
+            val a = f.document("a.pdf")
+            val v2 =
+                "FAI-LIBRARY 2\n" +
+                    "remember\t1\n" +
+                    "recent\t${v1Field(a.serialize())}\tKılavuz.pdf\tPdf\t5\t777\t1\n" +
+                    "folder\tpath:/belgeler\tBelgeler\t500\n"
+            f.writeStore(v2.encodeToByteArray())
+            val s = store()
+            assertNull(f.readDamaged(), "a v2 store is read, not set aside as damaged")
+            val entry = s.recents().single()
+            assertEquals(a, entry.ref)
+            assertTrue(entry.pinned, "v2 pin kept")
+            assertNull(entry.lastPage, "v2 has no last page")
+            assertNull(s.lastPage(a))
+            assertEquals(1, s.folders().size, "v2 folder kept")
+            assertTrue(s.setLastPage(a, 41), "last page after migration reaches the disk")
+            val text = assertNotNull(f.readStore(), "store written").decodeToString()
+            assertTrue(text.startsWith("FAI-LIBRARY ${LibraryFormat.VERSION}\n"), text)
+            assertEquals(41, store().lastPage(a), "last page survives the rewrite:\n$text")
+            assertTrue(store().recents().single().pinned, "pin survives the rewrite")
+        }
+
+    @Test
+    fun lastPageSurvivesRestartAndReopen() =
+        run {
+            val s = store()
+            val a = f.document("a.pdf")
+            val b = f.document("b.pdf")
+            s.open(a, FileFormat.Pdf)
+            s.open(b, FileFormat.Pdf)
+            val before = s.recents()
+            assertTrue(s.setLastPage(a, 147), "last page saved")
+            assertEquals(before.map { it.ref }, s.recents().map { it.ref }, "noting a page keeps the order")
+            assertEquals(
+                before.map { it.lastOpenedEpochMillis },
+                s.recents().map { it.lastOpenedEpochMillis },
+                "noting a page keeps the opened time",
+            )
+            assertEquals(147, store().lastPage(a), "last page survives a restart")
+            assertNull(store().lastPage(b), "no page noted for b")
+            val again = store()
+            again.open(a, FileFormat.Pdf)
+            assertEquals(147, again.lastPage(a), "reopening keeps the last page")
+            assertTrue(again.setLastPage(a, 0), "page 0 saved")
+            assertEquals(0, store().lastPage(a))
+        }
+
+    @Test
+    fun lastPageNeedsRecentEntryAndRememberOn() =
+        run {
+            val s = store()
+            val a = f.document("a.pdf")
+            assertTrue(s.setLastPage(a, 3), "a file not in recent files: nothing to do")
+            assertNull(s.lastPage(a))
+            assertEquals(emptyList(), s.recents(), "noting a page adds no entry")
+            s.open(a, FileFormat.Pdf)
+            s.setLastPage(a, 3)
+            s.setRememberRecent(false)
+            assertNull(s.lastPage(a), "switch off forgets the page with the entry")
+            s.setLastPage(a, 9)
+            assertNull(store().lastPage(a), "switch off: no page is kept")
+            s.setRememberRecent(true)
+            s.open(a, FileFormat.Pdf)
+            assertNull(s.lastPage(a), "a cleared entry starts without a page")
+        }
+
+    @Test
+    fun badLastPageFieldIsDamaged() =
+        run {
+            val a = f.document("a.pdf")
+            f.writeStore(
+                "FAI-LIBRARY 3\nremember\t1\nrecent\t${v1Field(a.serialize())}\tA.pdf\tPdf\t5\t777\t0\t-4\n"
+                    .encodeToByteArray(),
+            )
+            assertEquals(emptyList(), store().recents())
+            assertNotNull(f.readDamaged(), "a negative page is a damaged record")
         }
 
     @Test
