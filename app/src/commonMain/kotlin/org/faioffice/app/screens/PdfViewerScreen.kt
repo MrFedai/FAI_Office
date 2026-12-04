@@ -242,10 +242,11 @@ fun PdfViewerScreen(
         ) {
             ViewerBar(view, status, canvas, ui)
             if (ready?.formType == PdfFormType.XfaWithFallback) ReadOnlyNotice(layout)
-            // The shell already keeps the content inside the horizontal safe area; the bottom inset stays under the page.
+            // The shell keeps the content inside the horizontal safe area; the bottom inset stays under the page.
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 if (canvas != null && panel != null && !phone) {
-                    PanelOf(view, canvas, panel, outline, ui, goTo, follow, Modifier.width(FaiSize.sideNav).fillMaxHeight())
+                    val side = Modifier.width(FaiSize.sideNav).fillMaxHeight()
+                    PanelOf(view, canvas, panel, outline, ui, goTo, follow, side)
                     VerticalHairline()
                 }
                 Box(Modifier.weight(1f).fillMaxHeight()) {

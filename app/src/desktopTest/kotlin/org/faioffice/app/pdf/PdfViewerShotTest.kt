@@ -65,12 +65,17 @@ class PdfViewerShotTest {
 
     private fun failure(error: PdfError): suspend () -> PdfResult<PdfDocument> = { PdfResult.Failure(error) }
 
-    private val manual: suspend () -> PdfResult<PdfDocument> = { PdfResult.Success(PaperDocument(148, outline = MANUAL)) }
+    private fun document(document: PdfDocument): suspend () -> PdfResult<PdfDocument> = { PdfResult.Success(document) }
+
+    /** The 148-page manual with its outline (panels and dialogs); [plain] has no outline. */
+    private val manual = document(PaperDocument(148, outline = MANUAL))
+    private val plain = document(PaperDocument(148))
+    private val goToInvalid = ViewerStart(dialog = ViewerDialog.GoToPage, goToText = "412", checkGoTo = true)
 
     private val states: List<Triple<String, suspend () -> PdfResult<PdfDocument>, ViewerStart?>> =
         listOf(
-            Triple("viewer", { PdfResult.Success(PaperDocument(148)) }, null),
-            Triple("viewer_read_only", { PdfResult.Success(PaperDocument(12, PdfFormType.XfaWithFallback)) }, null),
+            Triple("viewer", plain, null),
+            Triple("viewer_read_only", document(PaperDocument(12, PdfFormType.XfaWithFallback)), null),
             Triple("loading", { awaitCancellation() }, null),
             Triple("password", failure(PdfError.PasswordRequired), null),
             Triple("password_wrong", failure(PdfError.WrongPassword), null),
@@ -81,9 +86,9 @@ class PdfViewerShotTest {
             // P4.4b: panels and dialogs.
             Triple("thumbnails", manual, ViewerStart(panel = ViewerPanel.Thumbnails)),
             Triple("outline", manual, ViewerStart(panel = ViewerPanel.Outline)),
-            Triple("outline_empty", { PdfResult.Success(PaperDocument(148)) }, ViewerStart(panel = ViewerPanel.Outline)),
+            Triple("outline_empty", plain, ViewerStart(panel = ViewerPanel.Outline)),
             Triple("goto", manual, ViewerStart(dialog = ViewerDialog.GoToPage)),
-            Triple("goto_invalid", manual, ViewerStart(dialog = ViewerDialog.GoToPage, goToText = "412", checkGoTo = true)),
+            Triple("goto_invalid", manual, goToInvalid),
             Triple("doc_info", manual, ViewerStart(dialog = ViewerDialog.DocumentInfo)),
             Triple("link", manual, ViewerStart(dialog = ViewerDialog.ExternalLink(LINK))),
         )
