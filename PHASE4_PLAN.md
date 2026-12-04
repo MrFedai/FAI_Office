@@ -106,7 +106,7 @@ text of known pages, outline, every damaged file gives a typed error); the Wasm 
 
 Depends on: P4.1.
 
-### P4.3 Viewer canvas
+### P4.3 Viewer canvas — KISMEN (dev 45cfcf7; Ubuntu bütçesi tuttu, A55 ölçümü bekliyor)
 
 Efor: high
 
