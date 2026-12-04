@@ -54,12 +54,37 @@ class PdfFormShotTest {
     private fun filled(withName: Boolean = true): List<PdfFormField> =
         FakeFormDocument.sampleFields().map { field ->
             when (field.name) {
-                "name" -> field.copy(value = if (withName) "Ayşe Yılmaz-Karaosmanoğlu" else "")
-                "code" -> field.copy(value = "34710")
-                "agree" -> field.copy(checked = true, value = "Yes")
-                "size" -> field.copy(checked = field.exportValue == "L", value = "L")
-                "langs" -> field.copy(options = field.options.mapIndexed { i, o -> o.copy(selected = i == 0 || i == 3) })
-                else -> field
+                "name" -> {
+                    field.copy(value = if (withName) "Ayşe Yılmaz-Karaosmanoğlu" else "")
+                }
+
+                "code" -> {
+                    field.copy(value = "34710")
+                }
+
+                "agree" -> {
+                    field.copy(checked = true, value = "Yes")
+                }
+
+                "size" -> {
+                    field.copy(checked = field.exportValue == "L", value = "L")
+                }
+
+                "langs" -> {
+                    field.copy(
+                        options =
+                            field.options.mapIndexed {
+                                i,
+                                o,
+                                ->
+                                o.copy(selected = i == 0 || i == 3)
+                            },
+                    )
+                }
+
+                else -> {
+                    field
+                }
             }
         }
 
@@ -138,7 +163,12 @@ class PdfFormShotTest {
 
     @Test
     fun theSampleHoldsEveryFillableType() {
-        val types = FakeFormDocument.sampleFields().filter { it.fillable }.map { it.type }.toSet()
+        val types =
+            FakeFormDocument
+                .sampleFields()
+                .filter { it.fillable }
+                .map { it.type }
+                .toSet()
         val expected =
             setOf(
                 PdfFieldType.Text,

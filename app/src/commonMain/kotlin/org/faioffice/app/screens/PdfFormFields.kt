@@ -177,7 +177,11 @@ internal fun rememberPdfForm(
         ui.state.load()
         if (start != null) {
             ui.state.scriptsNoticeClosed = start.scriptsNoticeClosed
-            start.focus?.let { name -> ui.state.form.fields.firstOrNull { it.name == name } }?.let(ui.state::focus)
+            start.focus
+                ?.let { name ->
+                    ui.state.form.fields
+                        .firstOrNull { it.name == name }
+                }?.let(ui.state::focus)
             start.draft?.let(ui.state::edit)
             if (start.required) ui.state.requiredWarning = ui.state.form.missingRequired
         }
@@ -446,9 +450,21 @@ private fun FieldOptions(
             OptionRow(option.label, option.selected, rowHeight, field.type == PdfFieldType.ListBox) {
                 val chosen =
                     when {
-                        field.type == PdfFieldType.ComboBox || !field.multiSelect -> setOf(index)
-                        option.selected -> field.options.indices.filter { field.options[it].selected }.toSet() - index
-                        else -> field.options.indices.filter { field.options[it].selected }.toSet() + index
+                        field.type == PdfFieldType.ComboBox || !field.multiSelect -> {
+                            setOf(index)
+                        }
+
+                        option.selected -> {
+                            field.options.indices
+                                .filter { field.options[it].selected }
+                                .toSet() - index
+                        }
+
+                        else -> {
+                            field.options.indices
+                                .filter { field.options[it].selected }
+                                .toSet() + index
+                        }
                     }
                 state.choose(chosen)
             }

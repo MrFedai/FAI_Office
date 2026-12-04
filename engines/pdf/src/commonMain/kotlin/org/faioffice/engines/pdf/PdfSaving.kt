@@ -1,7 +1,6 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was
  * not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-// The file name is shared with P4.6 (saving annotations), which adds its save types here.
-@file:Suppress("ktlint:standard:filename")
+@file:Suppress("ktlint:standard:filename") // shared with P4.6 (saving annotations), which adds its save types here
 
 package org.faioffice.engines.pdf
 

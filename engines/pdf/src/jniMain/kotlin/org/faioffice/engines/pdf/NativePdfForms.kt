@@ -103,7 +103,10 @@ internal class NativeForm(
         want: FieldState,
     ): PdfError? {
         if (field.state() == want) return null
-        val chosen = want.selected.indices.filter { want.selected[it] }.toSet()
+        val chosen =
+            want.selected.indices
+                .filter { want.selected[it] }
+                .toSet()
         return when (field.type) {
             PdfFieldType.Text -> {
                 write(page, field.id, want.value)
