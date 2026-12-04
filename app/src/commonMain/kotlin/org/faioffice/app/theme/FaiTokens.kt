@@ -226,6 +226,7 @@ object FaiSize {
     val pdfThumb = 96.dp
     val dialogNarrow = 440.dp
     val pdfSelectionHandle = 20.dp
+    val pdfGridThumb = 144.dp
 }
 
 /** Lower bounds of the window width classes (DESIGN.md, layout). */

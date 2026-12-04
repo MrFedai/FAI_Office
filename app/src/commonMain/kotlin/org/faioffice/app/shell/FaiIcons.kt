@@ -262,6 +262,80 @@ object FaiIcons {
     val panelLeft: ImageVector by lazy {
         lucide("panel-left", "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M9 3v18")
     }
+
+    // Page grid (P4.9).
+
+    val layoutGrid: ImageVector by lazy {
+        lucide(
+            "layout-grid",
+            "M4 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z",
+            "M15 3h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z",
+            "M15 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z",
+            "M4 14h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1z",
+        )
+    }
+
+    val rotateCw: ImageVector by lazy {
+        lucide("rotate-cw", "M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8", "M21 3v5h-5")
+    }
+
+    val rotateCcw: ImageVector by lazy {
+        lucide("rotate-ccw", "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8", "M3 3v5h5")
+    }
+
+    val undo: ImageVector by lazy {
+        lucide("undo-2", "M9 14 4 9l5-5", "M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11")
+    }
+
+    val filePlus: ImageVector by lazy {
+        lucide(
+            "file-plus",
+            "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z",
+            "M14 2v4a2 2 0 0 0 2 2h4",
+            "M9 15h6",
+            "M12 18v-6",
+        )
+    }
+
+    val fileOutput: ImageVector by lazy {
+        lucide(
+            "file-down",
+            "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z",
+            "M14 2v4a2 2 0 0 0 2 2h4",
+            "M12 18v-6",
+            "m9 15 3 3 3-3",
+        )
+    }
+
+    val scissors: ImageVector by lazy {
+        lucide(
+            "scissors",
+            circle(6f, 6f, 3f),
+            "M8.12 8.12 12 12",
+            "M20 4 8.12 15.88",
+            circle(6f, 18f, 3f),
+            "M14.8 14.8 20 20",
+        )
+    }
+
+    val save: ImageVector by lazy {
+        lucide(
+            "save",
+            "M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
+            "M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7",
+            "M7 3v4a1 1 0 0 0 1 1h7",
+        )
+    }
+
+    val check: ImageVector by lazy { lucide("check", "M20 6 9 17l-5-5") }
+
+    val squareCheck: ImageVector by lazy {
+        lucide(
+            "square-check",
+            "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
+            "m9 12 2 2 4-4",
+        )
+    }
 }
 
 /** Navigation icon of each destination. */

@@ -12,6 +12,7 @@ import org.faioffice.core.files.SaveResult
 import org.faioffice.core.files.SaveSource
 import java.io.File
 import java.nio.file.Files
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -59,10 +60,8 @@ abstract class PdfEditContract {
     private suspend fun expected(pick: PdfPagePick): Expected {
         val size = pick.document.pageSize(pick.pageIndex).value("size")
         val turned = Math.floorMod(pick.quarterTurns, 2) == 1
-        return Expected(
-            pick.document.pageText(pick.pageIndex).value("text").text,
-            if (turned) PdfPageSize(size.heightPt, size.widthPt) else size,
-        )
+        val text = pick.document.pageText(pick.pageIndex).value("text")
+        return Expected(text.text, if (turned) PdfPageSize(size.heightPt, size.widthPt) else size)
     }
 
     /** Composes [picks], opens the result from memory and checks every page against its pick. */
@@ -282,8 +281,8 @@ abstract class PdfEditContract {
             actual: PdfPageSize,
             what: String,
         ) = assertTrue(
-            kotlin.math.abs(expected.widthPt - actual.widthPt) <= SIZE_TOLERANCE &&
-                kotlin.math.abs(expected.heightPt - actual.heightPt) <= SIZE_TOLERANCE,
+            abs(expected.widthPt - actual.widthPt) <= SIZE_TOLERANCE &&
+                abs(expected.heightPt - actual.heightPt) <= SIZE_TOLERANCE,
             "$what: $actual, expected $expected",
         )
     }

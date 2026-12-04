@@ -3,6 +3,7 @@
 
 package org.faioffice.app.files
 
+import org.faioffice.app.pdf.PdfPageFiles
 import org.faioffice.core.files.FileAccess
 import org.faioffice.core.files.FileRef
 
@@ -42,6 +43,9 @@ interface FileActions {
         openFiles: String,
         addFolder: String,
     ) {}
+
+    /** The page grid's dialogs and safe save (P4.9: insert files, write new PDFs); null where there are none. */
+    val pdfPages: PdfPageFiles? get() = null
 }
 
 /** No dialogs (tests, a platform before its P3.5 / P3.6 implementation). */

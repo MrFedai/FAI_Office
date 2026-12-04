@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
+import org.faioffice.app.pdf.PdfPageFiles
 import org.faioffice.app.probeLine
 import org.faioffice.core.files.DesktopFileAccess
 import org.faioffice.core.files.FileRef
@@ -107,6 +108,9 @@ class DesktopFiles private constructor(
     val hub: FileHub
     val services: FileServices
 
+    /** The app's one safe save: the library store and the page grid's new files (P4.9). */
+    private val safeSave: SafeSave
+
     init {
         val libraryDir = dirs.data.resolve("library")
         val journal = dirs.data.resolve("safe-save")
@@ -117,11 +121,12 @@ class DesktopFiles private constructor(
             // The library then reports its write failures itself; opening files does not depend on it.
             log("app data folder not writable (${e::class.simpleName})")
         }
+        safeSave = SafeSave(access, DesktopFileAccess.refOf(journal))
         library =
             FileLibrary(
                 LibraryStore(
                     access,
-                    SafeSave(access, DesktopFileAccess.refOf(journal)),
+                    safeSave,
                     DesktopFileAccess.refOf(libraryDir.resolve("library.txt")),
                     DesktopFileAccess.refOf(libraryDir.resolve("library-damaged.txt")),
                     System::currentTimeMillis,
@@ -243,6 +248,8 @@ class DesktopFiles private constructor(
         }
         return true
     }
+
+    override val pdfPages: PdfPageFiles by lazy { DesktopPdfPages(safeSave) { window } }
 
     private fun chooseFolder(owner: Frame): Path? {
         if (os == DesktopOs.MacOs) {

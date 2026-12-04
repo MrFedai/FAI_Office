@@ -394,6 +394,55 @@ token; added to `office.tokens.json`: `pdfSelectionHandle` 20 and the opacities 
 - **Memory:** the search keeps only its matches (their rectangles), never a page's text; the selection keeps the texts
   of at most four pages. Nothing is added to the tile cache's budget.
 
+### Page grid, merge and split (P4.9, proposed)
+
+Code: `screens/PdfPageGridScreen.kt` (grid, bar, strip), `screens/PdfPageGridDialogs.kt` (merge order, split,
+discard), `pdf/PdfPageEdits.kt` (page list, undo, keys, split input), `pdf/PdfPageGridModel.kt` (writing new files,
+inserting files); engine `PdfEditor.compose` (engines/pdf). One token added: `pdfGridThumb` 144 (grid column).
+
+- **Entry:** the viewer's more menu, "Edit pages" (Lucide `layout-grid`), last entry, once the pages show. The grid
+  opens **over the viewer** on every layout (whole window, like the viewer itself); the canvas stays below with its
+  tile cache. Back, Esc and the arrow close it; with unsaved changes a "Discard the page changes?" dialog asks first
+  (Cancel, Discard; "The original file stays as it is").
+- **Never in place:** every result is a **new file** written by safe save to a place the user picks (desktop: the
+  system save dialog; Android: SAF create document, one per file). The open file never changes; saving over it waits
+  for the save flow of P4.6.
+- **Bar** (as the viewer bar: `surface`, 52 + status inset, hairline): back, "Edit pages" (`pageTitle`) and "n pages"
+  / "k of n selected" (`number`, `text2`), then undo (`undo-2`), rotate left (`rotate-ccw`; on a phone in the menu),
+  rotate right (`rotate-cw`), delete (`trash-2`), more (`ellipsis-vertical`: Select all / Clear selection, Insert
+  pages from PDFs… `file-plus`, Extract selected pages… `file-down`, Split into new PDFs… `scissors`). Buttons with
+  nothing to act on are disabled (45 %), never hidden; delete is disabled when every page is selected (a PDF keeps one
+  page).
+- **Strip** under the bar (`surface`, hairline): the hint (`small`, `text2`: touch "Tap pages to select them. Touch
+  and hold a page, then drag it to move it.", desktop the keys), or the last result with its sign (`circle-check` in
+  `pos` "Saved: name", `circle-alert` in `neg` for a failed write or files that did not open, `warn` where the
+  platform cannot save); **the one primary action "Save as new PDF…"** (`save`) at its end.
+- **Grid:** adaptive columns of `pdfGridThumb` (two on a 390 phone, twelve at 1920), gap 8, page padding. A cell is the
+  page at its turned aspect on `surface2` with a `border` line, its grid position under it (`numberSmall`, `text2`)
+  and, for a page of an inserted file, that file's name (`small`, `muted`, one line). **Selected:** `primarySoft`
+  behind, a `primary` line of two hairlines, a round `primary` badge with a check (`onPrimary`) at the top end, the
+  number in `primaryInk`. Read out as "Page p: page s of file", with selected state. Thumbnails are the viewer's
+  placeholders (192 px) from its **one tile cache**, inserted files included (sources of the cache key); only the
+  visible cells are asked for, nothing new is cached.
+- **Select and move:** a tap / click toggles a page. **Drag** lifts a page (touch: after a long press, so the grid
+  still scrolls) with the floating shadow; the others make room (item animation, state motion). A drag is one undo
+  step. **Desktop keys** (the grid is one focus stop): arrows / Home / End move the keyboard position (`primary`
+  ring, keyboard use only), Space selects, Ctrl + arrows move the selected pages as a block, Delete / Backspace
+  delete, Ctrl+Z undoes, Ctrl+A selects all, Ctrl+R / Ctrl+Shift+R turn right / left.
+- **Undo:** every operation (turn, delete, move, insert) is one step, up to 100; "Save as new PDF" ends the history
+  (undo until saved). Extract and split do not end it: they write other files.
+- **Merge order** (dialog frame of P4.4b): picked files open first (several at once); those that do not open are
+  named in the strip and left out. The dialog says where they go ("after page n" — after the last selected page — or
+  "at the end"), then one `surface2` row per file: place (`numberSmall`, `muted`), name (`body`, up to two lines),
+  "n pages" (`numberSmall`, `text2`), Move up / Move down (`arrow-up` / `arrow-down`, disabled at the ends). Cancel
+  closes the files again; Insert (primary, `file-plus`) adds their pages, selected.
+- **Split:** two chips, Page ranges ("1-3, 4-8, 9", 1-based, inclusive) and Every n pages; the field as in Go to page
+  (Mono, `input`, `primary` focused, `neg` invalid with "! Enter …"), then "Makes k new files; this document stays as
+  it is." (`small`, `text2`); Cancel and Split (primary, `scissors`, disabled while the input is not valid). Desktop:
+  one save dialog for the first name, the others beside it as `name-1.pdf`, `name-2.pdf` … (never over an existing
+  file); Android: a create-document dialog per file (backing out deletes the empty ones already made).
+- **Names:** "Save as new PDF" proposes "file (edited).pdf", extract "file (pages).pdf", split "file-1.pdf" ….
+
 ## 7. Document view vs edit mode (touch)
 
 - Documents open in **view mode** (spec 10): full-width page, top bar with title, a small toolbar (search, zoom,
@@ -450,3 +499,7 @@ typed errors: `viewer` (148 pages), `viewer_read_only`, `loading`, `password`, `
 `search` (matches), `search_none`, `selection` (highlight and selection bar) and `no_text` (a scan) over pages
 whose grey lines carry a Turkish manual's sentences (160 shots);
 `ci/ux-cekim.sh` runs them.
+
+Page grid shots (`PdfPageGridShotTest`, P4.9): `<theme>_<size>_pdf_grid_<scene>_<lang>.png`, both themes, `en` and
+`tr`, 390x844 and 1920x950, over the same 148-page manual: `pages` (three pages selected, one lifted by a drag),
+`merge` (three files with real-length Turkish names in the merge order dialog), `split` (ranges typed) — 24 shots.

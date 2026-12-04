@@ -28,11 +28,27 @@ class MainActivity :
     private val openFolder =
         registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { files.onFolderPicked(it) }
 
+    // Page grid (P4.9): a new PDF's place, PDFs to insert.
+    private val createPdfDocument =
+        registerForActivityResult(ActivityResultContracts.CreateDocument(PDF_TYPE)) { files.onPdfCreated(it) }
+    private val openPdfs =
+        registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files.onPdfsPicked(it) }
+
     override val component: ComponentName get() = componentName
 
     override fun pickDocuments(mimeTypes: Array<String>) = openDocuments.launch(mimeTypes)
 
     override fun pickFolder() = openFolder.launch(null)
+
+    override fun createPdf(name: String): Boolean {
+        createPdfDocument.launch(name)
+        return true
+    }
+
+    override fun pickPdfs(): Boolean {
+        openPdfs.launch(arrayOf(PDF_TYPE))
+        return true
+    }
 
     override fun start(intent: Intent) = startActivity(intent)
 
@@ -73,5 +89,9 @@ class MainActivity :
     override fun onDestroy() {
         files.detach(this)
         super.onDestroy()
+    }
+
+    private companion object {
+        const val PDF_TYPE = "application/pdf"
     }
 }

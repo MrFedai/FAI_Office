@@ -92,7 +92,8 @@
     "switchThumb": 18,
     "pdfThumb": 96,
     "dialogNarrow": 440,
-    "pdfSelectionHandle": 20
+    "pdfSelectionHandle": 20,
+    "pdfGridThumb": 144
   },
   "breakpoints": {
     "medium": 600,

@@ -49,13 +49,15 @@ data class PdfViewerMetrics(
 
 /**
  * A tile of a page rendered at [scaleMilli] / 1000 pixels per point, [column] and [row] counted in [TILE_PX] steps
- * from the page's top left corner; or the low-resolution placeholder of the whole page ([PLACEHOLDER]).
+ * from the page's top left corner; or the low-resolution placeholder of the whole page ([PLACEHOLDER]). [source] 0
+ * is the viewer's document; the page grid (P4.9) adds the placeholders of inserted files as sources 1, 2, ...
  */
 data class TileKey(
     val page: Int,
     val scaleMilli: Int,
     val column: Int,
     val row: Int,
+    val source: Int = 0,
 ) {
     val isPlaceholder: Boolean get() = scaleMilli == PLACEHOLDER
 
@@ -63,7 +65,10 @@ data class TileKey(
         const val PLACEHOLDER: Int = -1
         const val TILE_PX: Int = 512
 
-        fun placeholder(page: Int): TileKey = TileKey(page, PLACEHOLDER, 0, 0)
+        fun placeholder(
+            page: Int,
+            source: Int = 0,
+        ): TileKey = TileKey(page, PLACEHOLDER, 0, 0, source)
     }
 }
 
@@ -270,6 +275,38 @@ class PdfViewerState(
         return cache[TileKey.placeholder(page)]
     }
 
+    /**
+     * Placeholders the page grid shows now (P4.9), of any source: asked for after the panel's thumbnails and kept in
+     * the same tile cache, so the grid adds no second cache either.
+     */
+    var gridThumbnails: List<TileKey> by mutableStateOf(emptyList())
+
+    // Inserted files of the page grid: source n is extraSources[n - 1] (document and shown page sizes).
+    private var extraSources: List<Pair<PdfDocument, List<PdfPageSize>>> = emptyList()
+
+    private fun sizesOf(source: Int): List<PdfPageSize>? =
+        if (source == 0) pageSizes else extraSources.getOrNull(source - 1)?.second
+
+    /**
+     * The page grid's inserted files, in source order from 1. Placeholders of sources that are no longer listed leave
+     * the cache at once (their documents are about to close).
+     */
+    fun setGridSources(sources: List<Pair<PdfDocument, List<PdfPageSize>>>) {
+        val kept = sources.size
+        extraSources = sources
+        cache.keys().filter { it.source > kept }.forEach { cache.remove(it) }
+        if (sources.isEmpty()) gridThumbnails = emptyList()
+    }
+
+    /** The placeholder of [page] of [source] for the page grid; null until rendered (ask through [gridThumbnails]). */
+    fun thumbnail(
+        page: Int,
+        source: Int,
+    ): ImageBitmap? {
+        tileVersion
+        return cache[TileKey.placeholder(page, source)]
+    }
+
     /** Page Down / Page Up: one viewport height less one gap ([pages] negative goes up). */
     fun scrollByScreens(pages: Int) {
         scrollBy(0f, pages * max(viewportHeight - layout.gapPx, 1f))
@@ -348,7 +385,8 @@ class PdfViewerState(
                 }
             }
             snapshotFlow {
-                RequestInputs(scrollX, scrollY, scale, renderMilli, viewportWidth, viewportHeight, thumbnailPages)
+                RequestInputs(scrollX, scrollY, scale, renderMilli, viewportWidth, viewportHeight, thumbnailPages) to
+                    gridThumbnails
             }.collect { requestVisible() }
         }
 
@@ -388,6 +426,9 @@ class PdfViewerState(
         wanted += tiles
         for (page in thumbnailPages) {
             if (page in 0 until pageCount && page !in pages) wanted += TileKey.placeholder(page)
+        }
+        for (key in gridThumbnails) {
+            if (key !in wanted && sizesOf(key.source)?.getOrNull(key.page) != null) wanted += key
         }
         if (!pages.isEmpty()) {
             val before = max(0, pages.first - PREFETCH_PAGES) until pages.first
@@ -435,9 +476,12 @@ class PdfViewerState(
         milli: Int,
     ): Int = max(1, (pageSizes[page].heightPt * milli / MILLI_D).roundToInt())
 
-    /** Pixel size of the placeholder of [page]: its longer side [PLACEHOLDER_PX]. */
-    internal fun placeholderSize(page: Int): Pair<Int, Int> {
-        val size = pageSizes[page]
+    /** Pixel size of the placeholder of [page] of [source]: its longer side [PLACEHOLDER_PX]. */
+    internal fun placeholderSize(
+        page: Int,
+        source: Int = 0,
+    ): Pair<Int, Int> {
+        val size = sizesOf(source)?.getOrNull(page) ?: return 1 to 1
         val factor = PLACEHOLDER_PX / max(size.widthPt, size.heightPt)
         return max(1, (size.widthPt * factor).roundToInt()) to max(1, (size.heightPt * factor).roundToInt())
     }
@@ -450,8 +494,9 @@ class PdfViewerState(
             withContext(renderContext) {
                 val result =
                     if (key.isPlaceholder) {
-                        val (w, h) = placeholderSize(key.page)
-                        document.renderPage(key.page, w, h)
+                        val (w, h) = placeholderSize(key.page, key.source)
+                        val owner = if (key.source == 0) document else extraSources.getOrNull(key.source - 1)?.first
+                        owner?.renderPage(key.page, w, h)
                     } else {
                         val left = key.column * TileKey.TILE_PX
                         val top = key.row * TileKey.TILE_PX

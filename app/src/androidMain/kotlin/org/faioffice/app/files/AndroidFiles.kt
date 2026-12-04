@@ -10,19 +10,26 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Parcelable
+import android.provider.DocumentsContract
 import android.util.Log
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import org.faioffice.app.pdf.PdfPageFiles
+import org.faioffice.app.pdf.PdfSaveTarget
+import org.faioffice.app.pdf.pdfNames
 import org.faioffice.core.files.AndroidFileAccess
 import org.faioffice.core.files.FileRef
+import org.faioffice.core.files.FileResult
 import org.faioffice.core.files.PathFileAccess
 import org.faioffice.core.files.SafPersistedGrants
 import org.faioffice.core.files.SafeSave
 import org.faioffice.core.formats.OpenableMimeTypes
 import org.faioffice.core.library.LibraryStore
 import java.io.File
+import java.io.FileNotFoundException
 
 /**
  * The file layer of the Android app, one per process so it outlives activity re-creation: SAF access, persisted
@@ -43,6 +50,12 @@ class AndroidFiles private constructor(
         fun pickFolder()
 
         fun start(intent: Intent)
+
+        /** P4.9: the SAF create-document dialog for a PDF named [name]; the result goes to [onPdfCreated]. */
+        fun createPdf(name: String): Boolean = false
+
+        /** P4.9: the SAF open-documents dialog for PDFs to insert; the result goes to [onPdfsPicked]. */
+        fun pickPdfs(): Boolean = false
     }
 
     private val appContext: Context = context.applicationContext ?: context
@@ -54,6 +67,9 @@ class AndroidFiles private constructor(
     val hub: FileHub
     val services: FileServices
 
+    /** The app's one safe save: the library store and the page grid's new files (P4.9). */
+    private val safeSave: SafeSave
+
     init {
         val files = appContext.filesDir
         val journal = File(files, "safe-save").apply { mkdirs() }
@@ -61,11 +77,12 @@ class AndroidFiles private constructor(
         // (an empty store is an empty library).
         val store = File(files, "library/library.txt").apply { createEmpty() }
         val damaged = File(files, "library/library-damaged.txt").apply { createEmpty() }
+        safeSave = SafeSave(access, PathFileAccess.refOf(journal.toPath()))
         library =
             FileLibrary(
                 LibraryStore(
                     access,
-                    SafeSave(access, PathFileAccess.refOf(journal.toPath())),
+                    safeSave,
                     PathFileAccess.refOf(store.toPath()),
                     PathFileAccess.refOf(damaged.toPath()),
                     System::currentTimeMillis,
@@ -110,6 +127,77 @@ class AndroidFiles private constructor(
     /** Result of the choose-folder picker; null when the user backed out. */
     fun onFolderPicked(uri: Uri?) {
         if (uri != null) hub.addFolder(FileRef(FileRef.Kind.ContentUri, uri.toString()))
+    }
+
+    // P4.9: the page grid waits for one SAF answer at a time.
+    private var created: CompletableDeferred<Uri?>? = null
+    private var picked: CompletableDeferred<List<Uri>>? = null
+
+    /** Result of the create-document dialog of the page grid; null when the user backed out. */
+    fun onPdfCreated(uri: Uri?) {
+        created?.complete(uri)
+    }
+
+    /** Result of the page grid's open-documents dialog (PDFs to insert). */
+    fun onPdfsPicked(uris: List<Uri>) {
+        picked?.complete(uris)
+    }
+
+    override val pdfPages: PdfPageFiles by lazy { AndroidPdfPages() }
+
+    /**
+     * The page grid's dialogs on Android: a SAF create-document dialog for each new PDF (the files it creates are
+     * empty until safe save writes them; when the user backs out of a later one, the earlier ones are deleted again)
+     * and the open-documents dialog for PDFs to insert.
+     */
+    private inner class AndroidPdfPages : PdfPageFiles {
+        override val safeSave: SafeSave get() = this@AndroidFiles.safeSave
+
+        override suspend fun createPdfs(
+            stem: String,
+            count: Int,
+            title: String,
+        ): List<PdfSaveTarget>? {
+            val targets = mutableListOf<PdfSaveTarget>()
+            for (name in pdfNames(stem, count)) {
+                val answer = CompletableDeferred<Uri?>().also { created = it }
+                var shownDialog = false
+                val uri = if (withHost { shownDialog = createPdf(name) } && shownDialog) answer.await() else null
+                created = null
+                if (uri == null) {
+                    targets.forEach { deleteCreated(it.ref) }
+                    return null
+                }
+                val ref = FileRef(FileRef.Kind.ContentUri, uri.toString())
+                val shown = (access.info(ref) as? FileResult.Success)?.value?.name ?: name
+                targets += PdfSaveTarget(ref, shown, overwrite = true)
+            }
+            return targets
+        }
+
+        override suspend fun pickPdfs(title: String): List<FileRef> {
+            val answer = CompletableDeferred<List<Uri>>().also { picked = it }
+            var shownDialog = false
+            val uris = if (withHost { shownDialog = pickPdfs() } && shownDialog) answer.await() else emptyList()
+            picked = null
+            return uris.map { FileRef(FileRef.Kind.ContentUri, it.toString()) }
+        }
+
+        private fun deleteCreated(ref: FileRef) {
+            val removed =
+                try {
+                    DocumentsContract.deleteDocument(appContext.contentResolver, Uri.parse(ref.location))
+                } catch (_: FileNotFoundException) {
+                    false
+                } catch (_: SecurityException) {
+                    false
+                } catch (_: IllegalArgumentException) {
+                    false
+                } catch (_: UnsupportedOperationException) {
+                    false
+                }
+            if (!removed) Log.w(LOG_TAG, "an empty new PDF could not be removed")
+        }
     }
 
     override val canAddFolder: Boolean = true

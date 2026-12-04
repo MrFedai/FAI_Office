@@ -84,6 +84,7 @@ import org.faioffice.app.resources.Res
 import org.faioffice.app.resources.action_back
 import org.faioffice.app.resources.action_close
 import org.faioffice.app.resources.action_open_other_app
+import org.faioffice.app.resources.grid_open
 import org.faioffice.app.resources.info_title
 import org.faioffice.app.resources.info_unknown
 import org.faioffice.app.resources.viewer_doc_info
@@ -134,6 +135,8 @@ data class ViewerStart(
     // P4.5: the search bar open with this query, a text selection shown.
     val searchQuery: String? = null,
     val selection: PdfTextSelection? = null,
+    // P4.9: the page grid open from the start, as given.
+    val pageGrid: PageGridStart? = null,
 )
 
 /** The [ViewerStart] of viewers below; null in the app. */
@@ -225,6 +228,7 @@ fun PdfViewerScreen(
 
     @Suppress("DEPRECATION") // LocalClipboard's ClipEntry has no common plain-text constructor yet
     val clipboard = LocalClipboardManager.current
+    val pageGrid = rememberSaveable(ref) { mutableStateOf(start?.pageGrid != null) }
     val goTo: (Int) -> Unit = { page ->
         canvas?.scrollToPage(page)
         if (phone) ui.current = null
@@ -253,7 +257,7 @@ fun PdfViewerScreen(
                 canvas != null && dialog == null && viewerKey(event, canvas, ui, text, scope, clipboard)
             },
         ) {
-            ViewerBar(view, status, canvas, ui, text)
+            ViewerBar(view, status, canvas, ui, text) { pageGrid.value = true }
             if (ready?.formType == PdfFormType.XfaWithFallback) ReadOnlyNotice(layout)
             if (text != null && searching && phone) {
                 PdfSearchBar(layout, text.search, { canvas?.currentPage ?: 0 }, text.search::close)
@@ -312,6 +316,10 @@ fun PdfViewerScreen(
                     }, close)
                 }
             }
+        }
+        // P4.9: the page grid over the viewer (the canvas below keeps its tile cache for the thumbnails).
+        if (pageGrid.value && canvas != null && ready != null) {
+            PdfPageGridScreen(view, canvas, ready, { pageGrid.value = false }, start?.pageGrid)
         }
     }
 }
@@ -446,6 +454,7 @@ private fun ViewerBar(
     canvas: PdfViewerState?,
     ui: ViewerUi,
     text: ViewerText?,
+    editPages: () -> Unit,
 ) {
     val colors = FaiTheme.colors
     val target = view.layout.controlHeight
@@ -454,6 +463,7 @@ private fun ViewerBar(
     val openOther = stringResource(Res.string.action_open_other_app)
     val docInfo = stringResource(Res.string.viewer_doc_info)
     val info = stringResource(Res.string.info_title)
+    val gridOpen = stringResource(Res.string.grid_open)
     val menu =
         buildList {
             if (view.canOpenOther && readable) add(MenuItem(openOther, FaiIcons.externalLink) { view.openOther() })
@@ -461,6 +471,8 @@ private fun ViewerBar(
                 add(MenuItem(docInfo, FaiIcons.fileText) { ui.dialog.value = ViewerDialog.DocumentInfo })
             }
             add(MenuItem(info, FaiIcons.info) { view.navigator.showInfo() })
+            // P4.9: page operations, merge and split.
+            if (status is PdfViewStatus.Ready && canvas != null) add(MenuItem(gridOpen, FaiIcons.layoutGrid, editPages))
         }
     Column(Modifier.fillMaxWidth().background(colors.surface)) {
         Row(
