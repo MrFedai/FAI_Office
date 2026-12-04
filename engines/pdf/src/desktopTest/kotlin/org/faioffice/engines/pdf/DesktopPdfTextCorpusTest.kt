@@ -11,9 +11,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.faioffice.core.files.DesktopFileAccess
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -59,7 +61,7 @@ class DesktopPdfTextCorpusTest {
         actual: Double,
         tolerance: Double,
         what: String,
-    ) = assertTrue(kotlin.math.abs(expected - actual) <= tolerance, "$what: $actual, expected $expected ± $tolerance")
+    ) = assertTrue(abs(expected - actual) <= tolerance, "$what: $actual, expected $expected ± $tolerance")
 
     @Test
     fun turkishMatchesFollowTheTurkishRules() =
@@ -141,14 +143,15 @@ class DesktopPdfTextCorpusTest {
             assertEquals(listOf(56), all.filter { it.matches.isNotEmpty() }.map { it.page })
             val satir = counting.searchText(PdfTextQuery("SATIR: HIZLI"), searchOrder(40, 100)).take(1).toList()
             assertEquals(40, satir.single().page)
-            assertEquals("Satır: hızlı", satir.single().matches.single().let { m -> textOf(doc, m) })
+            val first = satir.single().matches.single()
+            assertEquals("Satır: hızlı", textOf(doc, first))
             // Results stream in and a cancel stops the search between pages, well before the end.
             reads.set(0)
             val seen = AtomicInteger()
             withContext(Dispatchers.Default) {
                 withTimeout(30_000) {
                     val job = launch { counting.searchText(PdfTextQuery("sayfa")).collect { seen.incrementAndGet() } }
-                    while (seen.get() < 5) kotlinx.coroutines.yield()
+                    while (seen.get() < 5) yield()
                     job.cancel()
                     job.join()
                 }
