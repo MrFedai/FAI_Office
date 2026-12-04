@@ -158,7 +158,7 @@ search over the 100-page file stays responsive (cancellable, results stream in).
 
 Depends on: P4.4.
 
-### P4.6 Annotations
+### P4.6 Annotations — YAPILDI (dev 413383c + 3565e83)
 
 Efor: high
 
