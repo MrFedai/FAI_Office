@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -88,7 +89,7 @@ internal data class TileRange(
 class PdfViewerState(
     val document: PdfDocument,
     private val pageSizes: List<PdfPageSize>,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     metrics: PdfViewerMetrics,
     private val renderContext: CoroutineContext = Dispatchers.Default,
     private val toImage: (PdfBitmap) -> ImageBitmap = { it.toImageBitmap() },
@@ -129,9 +130,24 @@ class PdfViewerState(
     var visibleReady: Boolean by mutableStateOf(false)
         private set
 
-    // Evicted and unstored images are released at once (their pixels are native memory), not left to the collector.
+    /** Images released so far (tests); the trim after them waits until none has been for [TRIM_DELAY_MS]. */
+    internal var released: Int = 0
+        private set
+
+    /** Engine memory trims asked for so far (tests). */
+    internal var trims: Int = 0
+        private set
+    private var trimJob: Job? = null
+
+    // Evicted and unstored images are released at once (their pixels are native memory), not left to the collector;
+    // once the viewer is quiet the engine hands the freed memory back to the system (scheduleTrim).
+    private val release: (ImageBitmap) -> Unit = { image ->
+        releaseImage(image)
+        released++
+        scheduleTrim()
+    }
     internal val cache: TileCache<TileKey, ImageBitmap> =
-        TileCache(metrics.cacheBytes, release = releaseImage) { it.width.toLong() * it.height * BYTES_PER_PIXEL }
+        TileCache(metrics.cacheBytes, release = release) { it.width.toLong() * it.height * BYTES_PER_PIXEL }
     internal val loader: TileLoader<TileKey, ImageBitmap> =
         TileLoader(
             scope,
@@ -141,7 +157,7 @@ class PdfViewerState(
                 tileVersion++
                 updateReady()
             },
-            release = releaseImage,
+            release = release,
         )
     private var visibleTiles: List<TileKey> = emptyList()
 
@@ -364,10 +380,34 @@ class PdfViewerState(
                 made = (result as? PdfResult.Success)?.value?.let(toImage)
             }
         } catch (e: CancellationException) {
-            made?.let(releaseImage)
+            made?.let(release)
             throw e
         }
         return made
+    }
+
+    /**
+     * After images were released: once none has been for [TRIM_DELAY_MS] and no render is running, asks the engine
+     * to hand the freed memory back to the system (malloc arenas keep it otherwise). One trim per quiet spell; the
+     * trim itself runs on the engine thread.
+     */
+    private fun scheduleTrim() {
+        if (trimJob?.isActive == true) return
+        trimJob =
+            scope.launch {
+                var seen = -1
+                while (seen != released || loader.inFlight.isNotEmpty()) {
+                    seen = released
+                    delay(TRIM_DELAY_MS)
+                }
+                trims++
+                document.trimMemory()
+                // Released while trimming: another quiet spell is due.
+                if (released != seen) {
+                    trimJob = null
+                    scheduleTrim()
+                }
+            }
     }
 
     private fun updateReady() {
@@ -420,6 +460,9 @@ class PdfViewerState(
 
         /** A zoom gesture is at rest after this long without change; tiles are then rendered at the new scale. */
         const val SETTLE_MS: Long = 150
+
+        /** Quiet time after the last released image before the engine trims memory. */
+        const val TRIM_DELAY_MS: Long = 500
 
         /** Longer side of a page placeholder, in pixels. */
         const val PLACEHOLDER_PX: Double = 192.0

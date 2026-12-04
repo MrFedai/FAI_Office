@@ -86,6 +86,13 @@ interface PdfDocument {
     /** The outline (bookmarks) tree; empty when the document has none. */
     suspend fun outline(): PdfResult<List<PdfOutlineItem>>
 
+    /**
+     * Hands memory freed since the last call back to the system (native engines: the malloc arenas, where evicted
+     * images leave holes), for a viewer that has just let go of many images and is idle. Runs on the engine thread;
+     * a no-op where there is nothing to trim.
+     */
+    suspend fun trimMemory() = Unit
+
     /** Closes the document; later calls return [PdfError.Closed]. Closing twice is allowed. */
     suspend fun close()
 

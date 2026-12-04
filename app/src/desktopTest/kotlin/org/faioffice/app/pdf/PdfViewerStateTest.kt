@@ -13,6 +13,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
@@ -113,6 +114,39 @@ class PdfViewerStateTest {
             assertTrue(steps > 200, "scrolled to the end in $steps steps")
             assertTrue(state.cache.evictions > 0)
             assertTrue(state.cache.keys().none { it.page < 90 && !it.isPlaceholder }, "early tiles were evicted")
+        }
+
+    @Test
+    fun evictionsAreTrimmedOnceTheViewerIsQuiet() =
+        runTest {
+            val document = FakePdfDocument(hundred)
+            val state = shown(document, cacheBytes = 3L * 1024 * 1024)
+            runCurrent()
+            assertEquals(0, state.released, "nothing evicted before scrolling")
+            for (page in 1..5) {
+                state.scrollToPage(page)
+                state.requestVisible()
+                runCurrent()
+                advanceTimeBy(PdfViewerState.TRIM_DELAY_MS / 2)
+            }
+            assertTrue(state.released > 0, "scrolling five pages through a 3 MB cache evicts")
+            assertEquals(0, document.trims.get(), "no trim while images are still being let go of")
+
+            // A render held in flight past the quiet time postpones the trim until it is done.
+            val gate = CompletableDeferred<Unit>()
+            document.gate = gate
+            state.scrollToPage(40)
+            state.requestVisible()
+            runCurrent()
+            advanceTimeBy(PdfViewerState.TRIM_DELAY_MS * 4)
+            assertEquals(0, document.trims.get(), "no trim while a render is running")
+
+            gate.complete(Unit)
+            runCurrent()
+            advanceTimeBy(PdfViewerState.TRIM_DELAY_MS * 4)
+            runCurrent()
+            assertEquals(1, document.trims.get(), "one trim per quiet spell")
+            assertEquals(1, state.trims)
         }
 
     @Test

@@ -136,6 +136,8 @@ internal class NativePdfDocument(
             PdfResult.Success(OutlineReader().children(0L, 0))
         }
 
+    override suspend fun trimMemory() = PdfiumEngineThread.run { PdfiumNative.trimMemory() }
+
     override suspend fun close() = PdfiumEngineThread.run { closeOnEngineThread() }
 
     fun closeOnEngineThread() {

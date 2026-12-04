@@ -109,6 +109,10 @@ compose.desktop {
         // generation that rendering fills once stays resident. The serial collector grows the heap only as the live
         // data needs it (young generation a third of it), so short-lived render buffers are collected in a few MB.
         jvmArgs += listOf("-XX:+UseSerialGC", "-Xms64m")
+        // Skia's GPU resource cache (textures of drawn images, 256 MB by default) keeps a texture for every PDF tile
+        // drawn until the budget is full; 48 MB holds the visible tiles of a 4K window, and textures in use are kept
+        // even past it (P4.3: one copy of the tiles is the 64 MB tile cache).
+        jvmArgs += "-Dskiko.gpu.resourceCacheLimit=${48L * 1024 * 1024}"
         // jpackage builds only for the OS it runs on: AppImage on Linux, MSI on Windows (CI windows job,
         // ci/windows.sh; WiX is fetched by the Compose plugin as a build tool and does not enter the package).
         nativeDistributions {

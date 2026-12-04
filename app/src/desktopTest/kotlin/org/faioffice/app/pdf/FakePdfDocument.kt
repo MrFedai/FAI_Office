@@ -36,6 +36,7 @@ internal class FakePdfDocument(
     val pages: MutableList<Int> = Collections.synchronizedList(mutableListOf())
     val threads: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
     val cancelled = AtomicInteger()
+    val trims = AtomicInteger()
 
     override val pageCount: Int get() = sizes.size
 
@@ -81,6 +82,10 @@ internal class FakePdfDocument(
     override suspend fun links(index: Int): PdfResult<List<PdfLink>> = unsupported
 
     override suspend fun outline(): PdfResult<List<PdfOutlineItem>> = unsupported
+
+    override suspend fun trimMemory() {
+        trims.incrementAndGet()
+    }
 
     override suspend fun close() = Unit
 

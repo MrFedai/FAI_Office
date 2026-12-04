@@ -18,6 +18,9 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
 
 #include "fpdf_doc.h"
 #include "fpdf_edit.h"
@@ -27,7 +30,7 @@
 #include "fpdfview.h"
 
 /* Must equal PdfiumNative.ABI; raised whenever a signature below changes. */
-#define FAI_BRIDGE_ABI 2
+#define FAI_BRIDGE_ABI 3
 
 /* Codes beyond FPDF_ERR_* (fpdfview.h), mirrored in PdfiumNative. */
 #define FAI_ERR_OUT_OF_MEMORY 100
@@ -103,8 +106,20 @@ JNIEXPORT jint JNICALL FAI_JNI(abiVersion)(JNIEnv *env, jclass cls) {
     return FAI_BRIDGE_ABI;
 }
 
+/*
+ * Blocks of at least this many bytes are mapped on their own (glibc): rendered tiles and page placeholders (64 KB to
+ * 1 MB, PHASE4_PLAN P4.3) go back to the system the moment they are freed. Left to itself glibc raises the threshold
+ * past the tile size after the first such free, and the tiles the viewer evicts stay resident as holes in the
+ * per-thread arenas (tens of MB over the 64 MB tile cache on the budget run).
+ */
+#define FAI_MMAP_THRESHOLD (64 * 1024)
+
 JNIEXPORT void JNICALL FAI_JNI(initLibrary)(JNIEnv *env, jclass cls) {
     (void)env, (void)cls;
+#if defined(__GLIBC__)
+    /* Process-wide (Skia's tile pixels too), set before PDFium allocates; a fixed value turns the dynamic one off. */
+    mallopt(M_MMAP_THRESHOLD, FAI_MMAP_THRESHOLD);
+#endif
     FPDF_LIBRARY_CONFIG config;
     memset(&config, 0, sizeof config);
     config.version = 2; /* no V8 isolate, default font paths */
@@ -114,6 +129,18 @@ JNIEXPORT void JNICALL FAI_JNI(initLibrary)(JNIEnv *env, jclass cls) {
 JNIEXPORT void JNICALL FAI_JNI(destroyLibrary)(JNIEnv *env, jclass cls) {
     (void)env, (void)cls;
     FPDF_DestroyLibrary();
+}
+
+/*
+ * Gives the free memory of every malloc arena back to the system (glibc: free pages inside an arena as well, not only
+ * its top) once the viewer has let go of images; elsewhere a no-op. Can take a few milliseconds on a large heap, so
+ * it runs on the engine thread while the viewer is idle.
+ */
+JNIEXPORT void JNICALL FAI_JNI(trimMemory)(JNIEnv *env, jclass cls) {
+    (void)env, (void)cls;
+#if defined(__GLIBC__)
+    malloc_trim(0);
+#endif
 }
 
 /* ---- Opening ------------------------------------------------------------------------------------------------- */

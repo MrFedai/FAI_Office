@@ -12,7 +12,7 @@ package org.faioffice.engines.pdf
  */
 @Suppress("TooManyFunctions") // one function per bridge entry point
 internal object PdfiumNative {
-    const val ABI: Int = 2
+    const val ABI: Int = 3
 
     // FPDF_GetLastError() codes (fpdfview.h) and the bridge's own codes.
     const val ERR_UNKNOWN: Int = 1
@@ -35,6 +35,9 @@ internal object PdfiumNative {
     @JvmStatic external fun initLibrary()
 
     @JvmStatic external fun destroyLibrary()
+
+    /** Hands the malloc arenas' free memory back to the system (glibc's malloc_trim; a no-op elsewhere). */
+    @JvmStatic external fun trimMemory()
 
     /** Returns a handle, or 0 with the error code in `error[0]`. */
     @JvmStatic external fun openFile(

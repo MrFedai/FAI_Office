@@ -58,6 +58,22 @@ class DesktopPdfiumTest {
         }
 
     @Test
+    fun trimMemoryBetweenRendersLeavesTheDocumentWorking() =
+        runTest {
+            withEngine { engine ->
+                val doc = engine.openBytes(TestPdf.bytes).value()
+                // Tile-sized renders (1 MB, above the bridge's mmap threshold), then a trim, then the same render.
+                val region = PdfRegion(0, 0, 512, 512)
+                val before = doc.renderRegion(0, 4.0, region).value()
+                doc.trimMemory()
+                val after = doc.renderRegion(0, 4.0, region).value()
+                assertTrue(before.argb.contentEquals(after.argb), "same pixels after the trim")
+                doc.close()
+                doc.trimMemory()
+            }
+        }
+
+    @Test
     fun rendersPageOneFromAFile() =
         runTest {
             withEngine { engine ->
