@@ -127,19 +127,18 @@ data class PdfForm(
                 .toList()
 
     /**
-     * The fillable field after [from] in tab order (before it when [backwards]), wrapping round; the first (last)
-     * fillable field when [from] is null or not fillable; null when nothing can be filled.
+     * The fillable field after [from] in tab order (before it when [backwards]), wrapping round and passing over
+     * fields that cannot be filled; the first (last) fillable field when [from] is null or unknown; null when nothing
+     * can be filled.
      */
     fun next(
         from: PdfFieldId?,
         backwards: Boolean = false,
     ): PdfFormField? {
-        val fillable = fields.filter { it.fillable }
-        if (fillable.isEmpty()) return null
-        val at = fillable.indexOfFirst { it.id == from }
-        if (at < 0) return if (backwards) fillable.last() else fillable.first()
         val step = if (backwards) -1 else 1
-        return fillable[(at + step).mod(fillable.size)]
+        val at = fields.indexOfFirst { it.id == from }
+        val start = if (at >= 0) at else if (backwards) 0 else -1
+        return (1..fields.size).map { fields[(start + it * step).mod(fields.size)] }.firstOrNull { it.fillable }
     }
 
     fun field(id: PdfFieldId): PdfFormField? = fields.firstOrNull { it.id == id }
