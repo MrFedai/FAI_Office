@@ -137,7 +137,12 @@ data class PdfForm(
     ): PdfFormField? {
         val step = if (backwards) -1 else 1
         val at = fields.indexOfFirst { it.id == from }
-        val start = if (at >= 0) at else if (backwards) 0 else -1
+        val start =
+            when {
+                at >= 0 -> at
+                backwards -> 0
+                else -> -1
+            }
         return (1..fields.size).map { fields[(start + it * step).mod(fields.size)] }.firstOrNull { it.fillable }
     }
 
