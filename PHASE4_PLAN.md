@@ -143,7 +143,7 @@ Depends on: P4.3.
 
 Ask owner: approval of the `DESIGN.md` viewer patterns (at the review of this item).
 
-### P4.5 Text selection and search
+### P4.5 Text selection and search — YAPILDI (dev 1ff8d48)
 
 Efor: high
 
