@@ -15,7 +15,12 @@ import org.faioffice.core.files.FileInfo
 import org.faioffice.core.files.FileRef
 import org.faioffice.core.files.FileResult
 import org.faioffice.core.formats.FormatDetection
+import org.faioffice.core.formats.ModuleFamily
 import org.faioffice.core.formats.detectFormat
+import org.faioffice.engines.pdf.PdfEngine
+import org.faioffice.engines.pdf.PdfError
+import org.faioffice.engines.pdf.PdfResult
+import org.faioffice.engines.pdf.createPdfEngine
 import kotlin.time.TimeSource
 
 /** Where a request to open a file came from. */
@@ -38,7 +43,8 @@ enum class OpenOrigin {
 
 /**
  * A file the user asked to open, resolved off the main thread: the platform's metadata ([info]) and the detected
- * format ([detection]), or the [error] that stopped either (for example [FileError.PermissionLost]).
+ * format ([detection]), or the [error] that stopped either (for example [FileError.PermissionLost]). A detected PDF
+ * is routed to the PDF module, whose answer is [pdf].
  */
 data class OpenRequest(
     val ref: FileRef,
@@ -46,6 +52,16 @@ data class OpenRequest(
     val info: FileInfo?,
     val detection: FormatDetection?,
     val error: FileError?,
+    val pdf: PdfCheck? = null,
+)
+
+/**
+ * What the PDF engine (P4.2) said when a detected PDF was opened through it: its [pageCount], or the typed [error]
+ * (password needed, damaged, unsupported, not available on this platform).
+ */
+data class PdfCheck(
+    val pageCount: Int?,
+    val error: PdfError?,
 )
 
 /** One folder listing: its entry count and how long the platform took ([measure][FileHub.measureFolders]). */
@@ -84,7 +100,8 @@ sealed interface FileEvent {
  * collector, each event is delivered once.
  *
  * [library] (optional) keeps added folders and their grants; [log] receives one line per open and per listing with
- * its time (Android logcat, see AndroidFiles).
+ * its time (Android logcat, see AndroidFiles). Detected PDFs are routed to the PDF module ([pdf], by default this
+ * platform's engine): it opens them through [access] and reports pages or a typed error in [OpenRequest.pdf].
  */
 class FileHub(
     private val access: FileAccess,
@@ -92,6 +109,22 @@ class FileHub(
     private val library: FileLibrary? = null,
     private val log: (String) -> Unit = {},
 ) {
+    private var pdf: PdfEngine? = null
+
+    /** A hub whose PDFs go to [pdf] instead of this platform's engine (tests, a shared engine). */
+    constructor(
+        access: FileAccess,
+        scope: CoroutineScope,
+        library: FileLibrary?,
+        pdf: PdfEngine,
+        log: (String) -> Unit = {},
+    ) : this(access, scope, library, log) {
+        this.pdf = pdf
+    }
+
+    // Created at the first PDF: the engine loads nothing before its first call either.
+    private val pdfEngine: PdfEngine by lazy { pdf ?: createPdfEngine() }
+
     private sealed interface Work {
         data class Open(
             val ref: FileRef,
@@ -151,13 +184,35 @@ class FileHub(
                 OpenRequest(ref, origin, info, null, FileError.WrongKind(EntryKind.File))
             } else {
                 when (val read = access.readRandom(ref) { detectFormat(it, info.name, info.mimeType) }) {
-                    is FileResult.Success -> OpenRequest(ref, origin, info, read.value, null)
+                    is FileResult.Success -> OpenRequest(ref, origin, info, read.value, null, routePdf(ref, read.value))
                     is FileResult.Failure -> OpenRequest(ref, origin, info, null, read.error)
                 }
             }
         val outcome = request.detection?.format?.name ?: request.error.toString()
-        log("open ${origin.name}: $outcome, ${info.size ?: "?"} bytes in ${start.elapsedNow().inWholeMilliseconds} ms")
+        val pdf = request.pdf?.let { check -> ", PDF: " + (check.error?.toString() ?: "${check.pageCount} pages") }
+        log(
+            "open ${origin.name}: $outcome, ${info.size ?: "?"} bytes in ${start.elapsedNow().inWholeMilliseconds} ms" +
+                pdf.orEmpty(),
+        )
         return request
+    }
+
+    /** A detected PDF goes to the PDF module: opened through the file layer (never copied whole), checked, closed. */
+    private suspend fun routePdf(
+        ref: FileRef,
+        detection: FormatDetection,
+    ): PdfCheck? {
+        if (detection.family != ModuleFamily.Pdf) return null
+        return when (val opened = pdfEngine.open(access, ref)) {
+            is PdfResult.Success -> {
+                val document = opened.value
+                PdfCheck(document.pageCount, null).also { document.close() }
+            }
+
+            is PdfResult.Failure -> {
+                PdfCheck(null, opened.error)
+            }
+        }
     }
 
     /** Lists [folder] once and reports its entry count and time (the 1 000-file check of P3.4). */
