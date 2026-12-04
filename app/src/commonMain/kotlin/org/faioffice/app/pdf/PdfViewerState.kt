@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -91,6 +92,7 @@ class PdfViewerState(
     metrics: PdfViewerMetrics,
     private val renderContext: CoroutineContext = Dispatchers.Default,
     private val toImage: (PdfBitmap) -> ImageBitmap = { it.toImageBitmap() },
+    private val releaseImage: (ImageBitmap) -> Unit = { it.release() },
 ) {
     private val actualSizeScale = metrics.actualSizeScale
     val layout: PdfPageLayout = PdfPageLayout(pageSizes, metrics.gapPx)
@@ -127,13 +129,20 @@ class PdfViewerState(
     var visibleReady: Boolean by mutableStateOf(false)
         private set
 
+    // Evicted and unstored images are released at once (their pixels are native memory), not left to the collector.
     internal val cache: TileCache<TileKey, ImageBitmap> =
-        TileCache(metrics.cacheBytes) { it.width.toLong() * it.height * BYTES_PER_PIXEL }
+        TileCache(metrics.cacheBytes, release = releaseImage) { it.width.toLong() * it.height * BYTES_PER_PIXEL }
     internal val loader: TileLoader<TileKey, ImageBitmap> =
-        TileLoader(scope, cache, load = ::render, onLoaded = {
-            tileVersion++
-            updateReady()
-        })
+        TileLoader(
+            scope,
+            cache,
+            load = ::render,
+            onLoaded = {
+                tileVersion++
+                updateReady()
+            },
+            release = releaseImage,
+        )
     private var visibleTiles: List<TileKey> = emptyList()
 
     /** Bytes held by the tile cache now. */
@@ -334,21 +343,32 @@ class PdfViewerState(
         return max(1, (size.widthPt * factor).roundToInt()) to max(1, (size.heightPt * factor).roundToInt())
     }
 
-    private suspend fun render(key: TileKey): ImageBitmap? =
-        withContext(renderContext) {
-            val result =
-                if (key.isPlaceholder) {
-                    val (w, h) = placeholderSize(key.page)
-                    document.renderPage(key.page, w, h)
-                } else {
-                    val left = key.column * TileKey.TILE_PX
-                    val top = key.row * TileKey.TILE_PX
-                    val width = min(TileKey.TILE_PX, renderedWidth(key.page, key.scaleMilli) - left)
-                    val height = min(TileKey.TILE_PX, renderedHeight(key.page, key.scaleMilli) - top)
-                    document.renderRegion(key.page, key.scaleMilli / MILLI_D, PdfRegion(left, top, width, height))
-                }
-            (result as? PdfResult.Success)?.value?.let(toImage)
+    private suspend fun render(key: TileKey): ImageBitmap? {
+        // withContext throws if cancelled on the way back even when the block finished: the image made by then is
+        // released here instead of waiting for the collector.
+        var made: ImageBitmap? = null
+        try {
+            withContext(renderContext) {
+                val result =
+                    if (key.isPlaceholder) {
+                        val (w, h) = placeholderSize(key.page)
+                        document.renderPage(key.page, w, h)
+                    } else {
+                        val left = key.column * TileKey.TILE_PX
+                        val top = key.row * TileKey.TILE_PX
+                        val width = min(TileKey.TILE_PX, renderedWidth(key.page, key.scaleMilli) - left)
+                        val height = min(TileKey.TILE_PX, renderedHeight(key.page, key.scaleMilli) - top)
+                        val region = PdfRegion(left, top, width, height)
+                        document.renderRegion(key.page, key.scaleMilli / MILLI_D, region)
+                    }
+                made = (result as? PdfResult.Success)?.value?.let(toImage)
+            }
+        } catch (e: CancellationException) {
+            made?.let(releaseImage)
+            throw e
         }
+        return made
+    }
 
     private fun updateReady() {
         visibleReady = renderMilli == milliOf(scale) && visibleTiles.isNotEmpty() && visibleTiles.all { it in cache }

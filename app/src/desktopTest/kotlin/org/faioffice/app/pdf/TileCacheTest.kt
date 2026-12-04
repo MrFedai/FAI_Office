@@ -60,11 +60,31 @@ class TileCacheTest {
         cache.put("a", 70)
         assertEquals(70, cache.bytes)
         assertEquals(70, cache["a"])
-        cache.remove("a")
+        assertTrue(cache.remove("a"))
+        assertFalse(cache.remove("a"))
         assertEquals(0, cache.bytes)
         cache.put("b", 10)
         cache.clear()
         assertEquals(0, cache.bytes)
         assertEquals(0, cache.size)
+    }
+
+    @Test
+    fun everyValueLetGoIsReleasedOnceAndNoneStillHeld() {
+        val released = mutableListOf<Int>()
+        val cache = TileCache<String, Int>(100, release = { released += it }) { it.toLong() }
+        cache.put("a", 40)
+        cache.put("b", 41)
+        cache.put("c", 42)
+        assertEquals(listOf(40), released, "evicted: released at once")
+        cache.put("b", 43)
+        assertEquals(listOf(40, 41), released, "replaced: the old value is released")
+        cache.put("b", 43)
+        assertEquals(listOf(40, 41), released, "the same value again is only touched")
+        cache.remove("c")
+        assertEquals(listOf(40, 41, 42), released)
+        cache.put("d", 20)
+        cache.clear()
+        assertEquals(listOf(40, 41, 42, 43, 20), released, "cleared: everything held goes")
     }
 }

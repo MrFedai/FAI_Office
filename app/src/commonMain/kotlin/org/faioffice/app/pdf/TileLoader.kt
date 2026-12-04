@@ -14,7 +14,8 @@ import kotlinx.coroutines.launch
  * loads run, so little is ever queued on the one engine thread behind what is on screen. [load] does the expensive
  * part off the caller's thread (render on the engine thread, image conversion on a background thread); everything
  * else, cache included, happens on [scope]'s thread, the main thread in the app. [onLoaded] runs after each stored
- * key. A key whose load answered null (an engine error) is not asked for again until [reset].
+ * key. A key whose load answered null (an engine error) is not asked for again until [reset]. A loaded value that is
+ * not stored (no longer wanted, or larger than the cache) goes to [release] at once.
  */
 class TileLoader<K : Any, V : Any>(
     private val scope: CoroutineScope,
@@ -22,6 +23,7 @@ class TileLoader<K : Any, V : Any>(
     private val maxParallel: Int = DEFAULT_PARALLEL,
     private val load: suspend (K) -> V?,
     private val onLoaded: (K) -> Unit = {},
+    private val release: (V) -> Unit = {},
 ) {
     private var wanted: List<K> = emptyList()
     private var wantedSet: Set<K> = emptySet()
@@ -80,13 +82,16 @@ class TileLoader<K : Any, V : Any>(
                 val self = coroutineContext[Job]
                 try {
                     val value = load(key)
-                    if (running[key] === self) {
-                        if (value == null || !cache.put(key, value)) {
-                            failed += key
-                        } else {
-                            loadedNow += key
-                            onLoaded(key)
-                        }
+                    if (running[key] !== self) {
+                        value?.let(release)
+                    } else if (value == null) {
+                        failed += key
+                    } else if (!cache.put(key, value)) {
+                        failed += key
+                        release(value)
+                    } else {
+                        loadedNow += key
+                        onLoaded(key)
                     }
                 } finally {
                     if (running[key] === self) running.remove(key)

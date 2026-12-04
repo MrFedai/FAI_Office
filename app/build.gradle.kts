@@ -104,6 +104,11 @@ compose.desktop {
         // (CdsArchive.kt, from the class list in app/cds/common, written by ci/cds-classlist.sh) and maps it from
         // the next start on. Missing, empty or stale archive: the JVM silently starts without it.
         jvmArgs += listOf("-XX:SharedArchiveFile=\$APPDIR/resources/fai.jsa", "-Dfai.cds=\$APPDIR/resources/fai.jsa")
+        // Footprint (P4.3, desktop RAM budget 300 MB at rest and while viewing a PDF): without settings the JVM sizes
+        // its heap from the machine's RAM (start 1/64, young generation up to 60 %), and every page of a young
+        // generation that rendering fills once stays resident. The serial collector grows the heap only as the live
+        // data needs it (young generation a third of it), so short-lived render buffers are collected in a few MB.
+        jvmArgs += listOf("-XX:+UseSerialGC", "-Xms64m")
         // jpackage builds only for the OS it runs on: AppImage on Linux, MSI on Windows (CI windows job,
         // ci/windows.sh; WiX is fetched by the Compose plugin as a build tool and does not enter the package).
         nativeDistributions {

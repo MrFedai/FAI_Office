@@ -18,3 +18,6 @@ actual fun PdfBitmap.toImageBitmap(): ImageBitmap {
     software.recycle()
     return hardware.asImageBitmap()
 }
+
+// A hardware bitmap's pixels live in graphics memory, and the render thread may still draw it: the system frees it.
+actual fun ImageBitmap.release() = Unit

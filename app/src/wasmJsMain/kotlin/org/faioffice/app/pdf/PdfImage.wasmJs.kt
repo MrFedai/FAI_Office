@@ -4,18 +4,25 @@
 package org.faioffice.app.pdf
 
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.toComposeImageBitmap
+import androidx.compose.ui.graphics.asComposeImageBitmap
+import androidx.compose.ui.graphics.asSkiaBitmap
 import org.faioffice.engines.pdf.PdfBitmap
+import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
-import org.jetbrains.skia.Image
 import org.jetbrains.skia.ImageInfo
 
 // The Web has no PDF engine before Phase 10 (P4.2 stub); the conversion is here so the canvas compiles everywhere.
-actual fun PdfBitmap.toImageBitmap(): ImageBitmap =
-    Image
-        .makeRaster(
-            ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.OPAQUE),
-            argbToBgraBytes(argb),
-            width * BYTES_PER_PIXEL,
-        ).toComposeImageBitmap()
+// As on the desktop: one copy of the pixels, in a Skia bitmap the cache releases on eviction.
+actual fun PdfBitmap.toImageBitmap(): ImageBitmap {
+    val bitmap = Bitmap()
+    val info = ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.OPAQUE)
+    if (!bitmap.installPixels(info, argbToBgraBytes(argb), width * BYTES_PER_PIXEL)) {
+        bitmap.close()
+        error("Skia refused a $width x $height bitmap")
+    }
+    bitmap.setImmutable()
+    return bitmap.asComposeImageBitmap()
+}
+
+actual fun ImageBitmap.release() = asSkiaBitmap().close()

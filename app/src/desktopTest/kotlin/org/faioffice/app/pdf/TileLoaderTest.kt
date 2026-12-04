@@ -114,6 +114,23 @@ class TileLoaderTest {
         }
 
     @Test
+    fun aValueTheCacheCannotHoldIsReleasedAtOnce() =
+        runTest {
+            val loads = Loads()
+            val released = mutableListOf<Int>()
+            val cache = TileCache<String, Int>(100) { it.toLong() }
+            val loader =
+                TileLoader(backgroundScope, cache, load = loads::load, release = { released += it })
+            loader.request(listOf("huge", "fits"))
+            runCurrent()
+            loads.finish("huge", 500)
+            loads.finish("fits", 50)
+            runCurrent()
+            assertEquals(listOf(500), released, "not stored, so not kept anywhere")
+            assertEquals(listOf("fits"), cache.keys())
+        }
+
+    @Test
     fun resetCancelsEverything() =
         runTest {
             val loads = Loads()
