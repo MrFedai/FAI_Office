@@ -28,9 +28,17 @@
 #             app data folder) with real seeded files; build/ci/budget-seed (Linux) and <image>\budget-seed
 #             (Windows) are emptied before the warm-up, which writes the seed; the timed launches only read it.
 # The report notes say "seeded 100+2" (or what the library held instead).
+# PDF viewer (PHASE4_PLAN P4.3), corpus/pdf/pages-100.pdf in the canvas, shown over the app on an explicit trigger:
+#   Android   the file is pushed to /sdcard/Android/data/org.faioffice/files and opened with `--es
+#             org.faioffice.extra.BUDGET_PDF pages-100.pdf` after force-stop (logcat FaiPdf): time to the first
+#             complete page (median of the runs), then PSS, the tile cache size and janky frames (SurfaceFlinger
+#             timestats, gfxinfo as a cross-check) while `input swipe` scrolls the document.
+#   desktop   FAI_BUDGET_PDF=<file>: time to the first complete page, then the app scrolls 20 pages itself and prints
+#             PSS and the cache size after the settle time.
+#   BUDGET_ONLY=pdf ci/budget.sh     builds the APK and the desktop app and runs only the PDF steps.
 # Knobs: BUDGET_RUNS (timed runs, default 5), BUDGET_SETTLE_S (seconds at rest before RAM, default 5),
 #        BUDGET_REPORT_DIR (default reports/budget), BUDGET_REF_MODEL_RE (reference model, default SM-A556),
-#        ADB (adb binary, default from PATH).
+#        BUDGET_PDF_SWIPES (scroll gestures on Android, default 30), ADB (adb binary, default from PATH).
 source "$(dirname "$0")/lib.sh"
 source "$ROOT/ci/windows-lib.sh"
 
@@ -41,6 +49,14 @@ REF_MODEL_RE=${BUDGET_REF_MODEL_RE:-SM-A556} # Samsung Galaxy A55 5G (SM-A556B/E
 PKG=org.faioffice
 ACTIVITY=$PKG/org.faioffice.android.MainActivity
 ADB=${ADB:-adb}
+ONLY=${BUDGET_ONLY:-}
+case "$ONLY" in "" | pdf) ;; *)
+    echo "!! BUDGET_ONLY=$ONLY: only 'pdf' is known"
+    exit 2
+    ;;
+esac
+PDF="$ROOT/corpus/pdf/pages-100.pdf"
+PDF_SWIPES=${BUDGET_PDF_SWIPES:-30}
 M="$LOG_DIR/budget-measurements.tsv"
 : >"$M"
 
@@ -69,48 +85,58 @@ else
     [ -r /etc/os-release ] && HOST="$(. /etc/os-release && echo "${PRETTY_NAME:-$NAME}"), kernel $(uname -r)"
 fi
 
-echo "== [1/5] report self-test (deliberate regression on planted values)"
+echo "== [1/7] report self-test (deliberate regression on planted values)"
 python3 tools/budget/report.py --self-test
 
-echo "== [2/5] build: release APK, desktop distribution, Web distribution"
-run_gradle budget :androidApp:assembleRelease :app:createDistributable :app:wasmJsBrowserDistribution
-
-echo "== [3/5] sizes"
-row apk_mb "$(mb "$(apk_bytes)")" "build output ($(basename "$(apk_file)"))" 1 ""
-row web_gzip_mb "$(mb "$(web_gzip_bytes)")" "build output" 1 ""
-if [ "$(uname -s)" = Linux ]; then
-    row desktop_pkg_mb "$(mb "$(desktop_bytes)")" "Linux app image, built on $HOST" 1 ""
+if [ "$ONLY" = pdf ]; then
+    echo "== [2/7] build: release APK, desktop distribution (BUDGET_ONLY=pdf)"
+    run_gradle budget :androidApp:assembleRelease :app:createDistributable
+    echo "== [3/7] sizes: skipped (BUDGET_ONLY=pdf)"
 else
-    row desktop_pkg_mb "$(mb "$(desktop_bytes)")" "$(uname -s) app image" 0 "not the Linux package"
+    echo "== [2/7] build: release APK, desktop distribution, Web distribution"
+    run_gradle budget :androidApp:assembleRelease :app:createDistributable :app:wasmJsBrowserDistribution
+
+    echo "== [3/7] sizes"
+    row apk_mb "$(mb "$(apk_bytes)")" "build output ($(basename "$(apk_file)"))" 1 ""
+    row web_gzip_mb "$(mb "$(web_gzip_bytes)")" "build output" 1 ""
+    if [ "$(uname -s)" = Linux ]; then
+        row desktop_pkg_mb "$(mb "$(desktop_bytes)")" "Linux app image, built on $HOST" 1 ""
+    else
+        row desktop_pkg_mb "$(mb "$(desktop_bytes)")" "$(uname -s) app image" 0 "not the Linux package"
+    fi
 fi
 
-echo "== [4/5] Android on the reference phone (adb)"
-android_measure() {
-    local reason="" serial model ram where apk bt i out total wait state pss seed seeded times=() psses=()
+# The phone, once for the Android steps: A_SERIAL, A_WHERE (device description) and A_REASON (why not measured;
+# empty when the release APK is installed and ready).
+A_PREPARED=0
+A_SERIAL=""
+A_WHERE="–"
+A_REASON=""
+a() { "$ADB" -s "$A_SERIAL" "$@" | tr -d '\r'; }
+android_prepare() {
+    local model ram apk bt
+    [ "$A_PREPARED" = 1 ] && return 0
+    A_PREPARED=1
     if ! command -v "$ADB" >/dev/null; then
-        reason="no device (adb not found)"
-    else
-        serial=${ANDROID_SERIAL:-$("$ADB" devices | awk 'NR > 1 && $2 == "device" { print $1; exit }')}
-        [ -n "$serial" ] || reason="no device"
-    fi
-    if [ -n "$reason" ]; then
-        echo "   $reason: Android rows not measured"
-        row android_cold_start_ms "" "–" 1 "$reason"
-        row android_home_pss_mb "" "–" 1 "$reason"
+        A_REASON="no device (adb not found)"
         return 0
     fi
-    a() { "$ADB" -s "$serial" "$@" | tr -d '\r'; }
+    A_SERIAL=${ANDROID_SERIAL:-$("$ADB" devices | awk 'NR > 1 && $2 == "device" { print $1; exit }')}
+    if [ -z "$A_SERIAL" ]; then
+        A_REASON="no device"
+        return 0
+    fi
     model=$(a shell getprop ro.product.model)
     ram=$(a shell cat /proc/meminfo 2>/dev/null | awk '/^MemTotal:/ { printf ", %.1f GB RAM", $2 / 1048576 }')
-    where="$model, Android $(a shell getprop ro.build.version.release)$ram"
-    [[ $model =~ $REF_MODEL_RE ]] || where="$where (not the reference device)"
-    echo "   device $serial: $where"
+    A_WHERE="$model, Android $(a shell getprop ro.build.version.release)$ram"
+    [[ $model =~ $REF_MODEL_RE ]] || A_WHERE="$A_WHERE (not the reference device)"
+    echo "   device $A_SERIAL: $A_WHERE"
 
     apk=${BUDGET_INSTALL_APK:-}
     if [ -z "$apk" ]; then
         bt=$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -1)
         if [ -z "$bt" ] || [ ! -f "$HOME/.android/debug.keystore" ]; then
-            reason="APK not installed (no build-tools or debug key to sign it; set BUDGET_INSTALL_APK)"
+            A_REASON="APK not installed (no build-tools or debug key to sign it; set BUDGET_INSTALL_APK)"
         else
             echo "   signing a copy of the unsigned release APK with the local debug key"
             "$bt/zipalign" -f -P 16 4 "$(apk_file)" "$LOG_DIR/budget-aligned.apk" 2>/dev/null ||
@@ -121,16 +147,34 @@ android_measure() {
             apk="$LOG_DIR/budget-signed.apk"
         fi
     fi
-    if [ -z "$reason" ] && [ "$apk" != none ]; then
+    if [ -z "$A_REASON" ] && [ "$apk" != none ]; then
         echo "   installing $apk"
         a install -r "$apk" >/dev/null ||
-            reason="install failed (a differently signed build on the device? BUDGET_INSTALL_APK=none or uninstall)"
+            A_REASON="install failed (a differently signed build on the device? BUDGET_INSTALL_APK=none or uninstall)"
     fi
-    if [ -z "$reason" ] && ! a shell pm path "$PKG" | grep -q package:; then reason="$PKG not installed"; fi
-    if [ -n "$reason" ]; then
-        echo "!! $reason"
-        row android_cold_start_ms "" "$where" 1 "$reason"
-        row android_home_pss_mb "" "$where" 1 "$reason"
+    if [ -z "$A_REASON" ] && ! a shell pm path "$PKG" | grep -q package:; then A_REASON="$PKG not installed"; fi
+    [ -z "$A_REASON" ] || echo "!! $A_REASON"
+}
+# Total PSS of the app in KB (`dumpsys meminfo`, graphics included).
+android_pss_kb() {
+    a shell dumpsys meminfo "$PKG" | awk '$1 == "TOTAL" && $2 ~ /^[0-9]+$/ { print $2; exit }
+        $1 == "TOTAL" && $2 == "PSS:" { print $3; exit }'
+}
+kb_mb() { [ -z "$1" ] || awk -v k="$1" 'BEGIN { printf "%.2f", k / 1024 }'; }
+
+echo "== [4/7] Android on the reference phone (adb)"
+android_measure() {
+    local where i out total wait state pss seed seeded times=() psses=()
+    if [ "$ONLY" = pdf ]; then
+        echo "   skipped (BUDGET_ONLY=pdf)"
+        return 0
+    fi
+    android_prepare
+    where=$A_WHERE
+    if [ -n "$A_REASON" ]; then
+        echo "   $A_REASON: Android rows not measured"
+        row android_cold_start_ms "" "$where" 1 "$A_REASON"
+        row android_home_pss_mb "" "$where" 1 "$A_REASON"
         return 0
     fi
 
@@ -181,11 +225,108 @@ android_measure() {
 }
 android_measure
 
-echo "== [5/5] desktop first frame and RAM at rest (Linux, Windows)"
+# Janky frames of the app's layers in a `dumpsys SurfaceFlinger --timestats -dump`: "<janky> <total>", empty when
+# the dump has no timeline frames for the app.
+timestats_jank() {
+    awk -v pkg="$PKG" '
+        /^layerName = / { app = index($0, pkg) > 0 }
+        /^packageName = / && $3 == pkg { app = 1 }
+        app && /^totalTimelineFrames = / { total += $3 }
+        app && /^jankyFrames = / { janky += $3 }
+        END { if (total > 0) printf "%d %d\n", janky, total }'
+}
+
+echo "== [5/7] Android PDF viewer on the reference phone: first page, PSS, cache, janky frames (adb)"
+android_pdf_measure() {
+    local where dir="/sdcard/Android/data/$PKG/files" name i n line ff w h x y0 y1 ts jank janky total pct gfx
+    local pss_first pss_scrolled cache note key firsts=()
+    name=$(basename "$PDF")
+    android_prepare
+    where=$A_WHERE
+    if [ -n "$A_REASON" ]; then
+        echo "   $A_REASON: Android PDF rows not measured"
+        for key in android_pdf_first_page_ms android_pdf_pss_mb android_pdf_cache_mb android_pdf_jank_pct; do
+            row "$key" "" "$where" 1 "$A_REASON"
+        done
+        return 0
+    fi
+    echo "   pushing $name to $dir"
+    a shell mkdir -p "$dir" >/dev/null || true
+    "$ADB" -s "$A_SERIAL" push "$PDF" "$dir/$name" >/dev/null
+    for i in $(seq 1 "$RUNS"); do
+        a shell am force-stop "$PKG"
+        sleep 1
+        a logcat -c
+        a shell am start -W -n "$ACTIVITY" --es org.faioffice.extra.BUDGET_PDF "$name" >/dev/null
+        line=""
+        for n in $(seq 1 40); do
+            line=$(a logcat -d -s FaiPdf:I | grep -oE 'fai_budget pdf_(first_page_ms [0-9]+|error.*)' | tail -1 || true)
+            [ -n "$line" ] && break
+            sleep 0.5
+        done
+        ff=$(sed -n 's/^fai_budget pdf_first_page_ms //p' <<<"$line")
+        printf '   run %d/%d: first complete page %s\n' "$i" "$RUNS" "${ff:+$ff ms}${ff:-${line:-no answer in 20 s}}"
+        [ -n "$ff" ] && firsts+=("$ff")
+    done
+    # The last run stays open on page 1: memory at rest, then scrolling.
+    sleep "$SETTLE"
+    pss_first=$(android_pss_kb)
+    read -r w h <<<"$(a shell wm size | sed -n 's/.*: *\([0-9]*\)x\([0-9]*\).*/\1 \2/p' | tail -1)"
+    x=$((${w:-1080} / 2))
+    y0=$((${h:-2340} * 3 / 4))
+    y1=$((${h:-2340} / 4))
+    echo "   scrolling: $PDF_SWIPES swipes (two thirds down, then up) with SurfaceFlinger timestats on"
+    a shell dumpsys gfxinfo "$PKG" reset >/dev/null || true
+    a shell dumpsys SurfaceFlinger --timestats -disable -clear >/dev/null || true
+    a shell dumpsys SurfaceFlinger --timestats -enable >/dev/null || true
+    for n in $(seq 1 "$PDF_SWIPES"); do
+        if [ "$n" -le $((PDF_SWIPES * 2 / 3)) ]; then
+            a shell input swipe "$x" "$y0" "$x" "$y1" 150
+        else
+            a shell input swipe "$x" "$y1" "$x" "$y0" 150
+        fi
+        sleep 0.5
+    done
+    sleep 1
+    ts=$(a shell dumpsys SurfaceFlinger --timestats -dump || true)
+    a shell dumpsys SurfaceFlinger --timestats -disable >/dev/null || true
+    gfx=$(a shell dumpsys gfxinfo "$PKG" 2>/dev/null | sed -n 's/^Janky frames: *\([0-9]*\) (\([0-9.]*\)%).*/\1 frames, \2 %/p' | head -1)
+    jank=$(timestats_jank <<<"$ts")
+    sleep "$SETTLE"
+    pss_scrolled=$(android_pss_kb)
+    cache=$(a logcat -d -s FaiPdf:I | sed -n 's/.*fai_budget pdf_cache_bytes \([0-9]*\).*/\1/p' | sort -n | tail -1)
+    a shell am force-stop "$PKG"
+    printf '   PSS at page 1 %s KB, after scrolling %s KB; largest tile cache %s bytes\n' "${pss_first:-?}" \
+        "${pss_scrolled:-?}" "${cache:-?}"
+    if [ -n "$jank" ]; then
+        read -r janky total <<<"$jank"
+        pct=$(awk -v j="$janky" -v t="$total" 'BEGIN { printf "%.2f", 100 * j / t }')
+        note="SurfaceFlinger timestats: $janky of $total frames janky over $PDF_SWIPES swipes; gfxinfo: ${gfx:-n/a}"
+    else
+        pct=$(sed -n 's/.*, \([0-9.]*\) %$/\1/p' <<<"$gfx")
+        note="no timestats frames for $PKG; gfxinfo janky frames instead: ${gfx:-n/a}"
+    fi
+    echo "   janky frames: ${pct:-?} % ($note)"
+    row android_pdf_first_page_ms "$(
+        IFS=,
+        echo "${firsts[*]}"
+    )" "$where" 1 "${#firsts[@]} runs after force-stop, open request to the frame after the first complete page; $name"
+    row android_pdf_pss_mb "$(kb_mb "$pss_scrolled")" "$where" 1 \
+        "after scrolling and ${SETTLE} s at rest; at page 1: $(kb_mb "$pss_first") MB; $name"
+    row android_pdf_cache_mb "$([ -n "$cache" ] && mb "$cache")" "$where" 1 "largest size logged while viewing; $name"
+    row android_pdf_jank_pct "$pct" "$where" 1 "$note; $name"
+}
+android_pdf_measure
+
+echo "== [6/7] desktop first frame and RAM at rest (Linux, Windows)"
 desktop_measure() {
     local bin="$DESKTOP_DIST/fai-office/bin/fai-office" reason="" where counted=1 note="" i out ff pss cds seeded
     local seed_dir="$LOG_DIR/budget-seed"
     local frames=() psses=()
+    if [ "$ONLY" = pdf ]; then
+        echo "   skipped (BUDGET_ONLY=pdf)"
+        return 0
+    fi
     if [ "$(uname -s)" != Linux ]; then
         reason="not a Linux machine"
     elif [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
@@ -237,7 +378,9 @@ desktop_measure
 
 windows_measure() {
     local inst="" exe reason="" where i ff ws priv seed seeded frames=() wss=() privs=() key cds
-    if ! win_reachable; then
+    if [ "$ONLY" = pdf ]; then
+        return 0
+    elif ! win_reachable; then
         reason="no Windows PC reachable (WSL interop)"
     elif ! inst=$(win_install_dir); then
         reason="%LOCALAPPDATA% not readable from Windows"
@@ -284,6 +427,65 @@ windows_measure() {
     ) MB; $seeded"
 }
 windows_measure
+
+echo "== [7/7] desktop PDF viewer: first page, RAM while viewing (native Linux)"
+desktop_pdf_measure() {
+    local bin="$DESKTOP_DIST/fai-office/bin/fai-office" reason="" where counted=1 note="" i out ff pss cache key
+    local firsts=() psses=() caches=()
+    if [ "$(uname -s)" != Linux ]; then
+        reason="not a Linux machine"
+    elif [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+        reason="no display"
+    elif [ ! -x "$bin" ]; then
+        reason="no desktop distribution at $bin"
+    elif [ ! -f "$PDF" ]; then
+        reason="no $PDF"
+    fi
+    if [ "$WSL" = 1 ]; then
+        where="WSLg ($HOST)"
+        counted=0
+        note="WSLg, the budget is for a native Linux desktop"
+    else
+        where="native Linux: $HOST${XDG_SESSION_TYPE:+, $XDG_SESSION_TYPE}"
+    fi
+    if [ -n "$reason" ]; then
+        echo "   $reason: desktop PDF rows not measured"
+        for key in desktop_pdf_first_page_ms desktop_pdf_ram_mb desktop_pdf_cache_mb; do
+            row "$key" "" "$where" "$counted" "$reason"
+        done
+        return 0
+    fi
+    if [ "$ONLY" = pdf ]; then
+        echo "   warm-up launch (not counted: a first start dumps the AppCDS archive)"
+        FAI_BUDGET_PROBE=1 timeout 120 "$bin" >/dev/null 2>&1 || true
+    fi
+    for i in $(seq 1 "$RUNS"); do
+        out=$(FAI_BUDGET_PDF="$PDF" FAI_BUDGET_PROBE=$SETTLE timeout $((SETTLE + 90)) "$bin" 2>&1 || true)
+        ff=$(sed -n 's/^fai_budget pdf_first_page_ms //p' <<<"$out")
+        pss=$(sed -n 's/^fai_budget pdf_pss_kb //p' <<<"$out")
+        cache=$(sed -n 's/^fai_budget pdf_cache_bytes //p' <<<"$out")
+        printf '   run %d/%d: first complete page %s ms, after 20 pages and %s s: PSS %s KB, tile cache %s bytes%s\n' \
+            "$i" "$RUNS" "${ff:-?}" "$SETTLE" "${pss:-?}" "${cache:-?}" \
+            "$(sed -n 's/^fai_budget pdf_error / (error: /p' <<<"$out" | sed 's/$/)/')"
+        [ -n "$ff" ] && firsts+=("$ff")
+        [ -n "$pss" ] && psses+=("$(kb_mb "$pss")")
+        [ -n "$cache" ] && caches+=("$(mb "$cache")")
+    done
+    [ ${#firsts[@]} -gt 0 ] || note="${note:+$note; }the app printed no PDF probe line"
+    row desktop_pdf_first_page_ms "$(
+        IFS=,
+        echo "${firsts[*]}"
+    )" "$where" "$counted" "${note:-${#firsts[@]} launches with the file, open request to the frame after the first complete page}; $(basename "$PDF")"
+    row desktop_pdf_ram_mb "$(
+        IFS=,
+        echo "${psses[*]}"
+    )" "$where" "$counted" "${note:-after scrolling 20 pages and ${SETTLE} s at rest}; $(basename "$PDF")"
+    row desktop_pdf_cache_mb "$(
+        IFS=,
+        echo "${caches[*]}"
+    )" "$where" "$counted" "${note:-tile cache after scrolling 20 pages}; $(basename "$PDF")"
+}
+desktop_pdf_measure
 
 sha=$(git rev-parse --short HEAD)
 git diff --quiet HEAD -- . ":(exclude)$REPORT_DIR" || sha="$sha-dirty"

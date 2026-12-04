@@ -74,6 +74,49 @@ METRICS = {
         "after the settle time (FAI_BUDGET_PROBE), median",
     ),
     "web_gzip_mb": ("Web initial load", "MB", "BUDGET_WEB_GZIP_MB", "distribution without source maps, gzip -9"),
+    # PDF viewer (PHASE4_PLAN P4.3): corpus/pdf/pages-100.pdf in the canvas.
+    "android_pdf_first_page_ms": (
+        "Android: open a 100-page PDF, first page complete",
+        "ms",
+        "BUDGET_PDF_FIRST_PAGE_MS",
+        "open request to the frame after the first complete page (logcat FaiPdf), after force-stop, median",
+    ),
+    "android_pdf_pss_mb": (
+        "Android RAM while viewing a PDF",
+        "MB",
+        "BUDGET_PDF_RAM_MB",
+        "`dumpsys meminfo` TOTAL PSS (graphics included) after scrolling",
+    ),
+    "android_pdf_cache_mb": (
+        "Android PDF tile cache",
+        "MB",
+        "BUDGET_PDF_CACHE_MB",
+        "largest tile cache size the app logged while viewing and scrolling",
+    ),
+    "android_pdf_jank_pct": (
+        "Android scrolling a PDF, janky frames",
+        "%",
+        "BUDGET_JANK_PCT",
+        "SurfaceFlinger timestats of the app's layers over `input swipe` scrolling",
+    ),
+    "desktop_pdf_first_page_ms": (
+        "Linux: open a 100-page PDF, first page complete",
+        "ms",
+        "BUDGET_PDF_FIRST_PAGE_MS",
+        "open request to the frame after the first complete page (FAI_BUDGET_PDF), median",
+    ),
+    "desktop_pdf_ram_mb": (
+        "Linux RAM while viewing a PDF",
+        "MB",
+        "BUDGET_PDF_RAM_MB",
+        "process PSS after scrolling 20 pages and the settle time (FAI_BUDGET_PDF), median",
+    ),
+    "desktop_pdf_cache_mb": (
+        "Linux PDF tile cache",
+        "MB",
+        "BUDGET_PDF_CACHE_MB",
+        "tile cache size after scrolling 20 pages (FAI_BUDGET_PDF), median",
+    ),
 }
 
 PASS, FAIL = "pass", "FAIL"
