@@ -47,3 +47,6 @@ internal fun argbToBgraBytes(
 }
 
 internal const val BYTES_PER_PIXEL = 4
+
+/** The tile cache cap on this platform ([PdfViewerState.CACHE_BYTES]): at most the 64 MB of MASTER_SPEC section 7. */
+internal expect val pdfCacheBytes: Long

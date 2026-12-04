@@ -21,3 +21,5 @@ actual fun PdfBitmap.toImageBitmap(): ImageBitmap {
 
 // A hardware bitmap's pixels live in graphics memory, and the render thread may still draw it: the system frees it.
 actual fun ImageBitmap.release() = Unit
+
+internal actual val pdfCacheBytes: Long = 64L * 1024 * 1024

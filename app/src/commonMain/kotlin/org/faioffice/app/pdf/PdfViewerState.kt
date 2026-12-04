@@ -455,8 +455,11 @@ class PdfViewerState(
     }
 
     companion object {
-        /** MASTER_SPEC section 7: decoded page / tile cache at most 64 MB. */
-        const val CACHE_BYTES: Long = 64L * 1024 * 1024
+        /**
+         * MASTER_SPEC section 7: decoded page / tile cache at most 64 MB; per platform ([pdfCacheBytes]): the desktop
+         * keeps 40 MB so the process stays within the 300 MB viewing budget (owner, 04.12.2026).
+         */
+        val CACHE_BYTES: Long = pdfCacheBytes
 
         /** A zoom gesture is at rest after this long without change; tiles are then rendered at the new scale. */
         const val SETTLE_MS: Long = 150

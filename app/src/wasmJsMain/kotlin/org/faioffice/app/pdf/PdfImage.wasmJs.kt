@@ -26,3 +26,5 @@ actual fun PdfBitmap.toImageBitmap(): ImageBitmap {
 }
 
 actual fun ImageBitmap.release() = asSkiaBitmap().close()
+
+internal actual val pdfCacheBytes: Long = 64L * 1024 * 1024

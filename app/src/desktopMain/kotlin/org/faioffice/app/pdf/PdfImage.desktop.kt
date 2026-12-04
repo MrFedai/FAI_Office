@@ -53,3 +53,6 @@ private object BgraBuffers {
             while (free.size > KEEP) free.removeLast()
         }
 }
+
+// 40 MB: PDF viewing within the 300 MB desktop RAM budget (native Ubuntu, 64 MB gave 320 MB PSS; owner 04.12.2026).
+internal actual val pdfCacheBytes: Long = 40L * 1024 * 1024
