@@ -145,4 +145,41 @@ class FilesModelTest {
         model.clearRecents()
         assertTrue(model.recents.isEmpty())
     }
+
+    @Test
+    fun lastPageIsSavedAndRestoredThroughTheLibrary() {
+        val sample = SampleFiles()
+        val model = sample.model()
+        val manual = sample.refs.getValue("manual")
+        assertNull(runBlocking { model.lastPage(manual) }, "nothing noted yet")
+        model.saveLastPage(manual, 41)
+        assertEquals(41, runBlocking { model.lastPage(manual) })
+        assertEquals(41, runBlocking { sample.store.lastPage(manual) }, "the page reached the store")
+        // Opened again (a new model over the same store): it starts where it was left.
+        val again = sample.model()
+        runBlocking { again.handle(FileEvent.Opened(sample.resolve("manual")), ShellNavigator()) }
+        assertEquals(41, runBlocking { again.lastPage(manual) }, "reopening keeps the last page")
+    }
+
+    @Test
+    fun lastPageIsNotKeptWithRememberOff() {
+        val sample = SampleFiles()
+        val model = sample.model()
+        val manual = sample.refs.getValue("manual")
+        model.switchRememberRecent(false)
+        model.saveLastPage(manual, 7)
+        assertNull(runBlocking { model.lastPage(manual) }, "remember off: no page is kept")
+    }
+
+    @Test
+    fun withoutALibraryTheLastPageLastsForTheSession() {
+        val sample = SampleFiles(populated = false)
+        val web = FileServices(sample.access, sample.hub, NoFileActions, library = null)
+        val model = FilesModel(web, kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined))
+        sample.fake.addFile("/web/Not.pdf", SampleFiles.PDF)
+        val request = runBlocking { sample.hub.resolve(sample.fake.ref("/web/Not.pdf"), OpenOrigin.Picker) }
+        runBlocking { model.handle(FileEvent.Opened(request), ShellNavigator()) }
+        model.saveLastPage(request.ref, 3)
+        assertEquals(3, runBlocking { model.lastPage(request.ref) })
+    }
 }

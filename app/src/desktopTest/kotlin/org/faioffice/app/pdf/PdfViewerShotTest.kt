@@ -18,6 +18,10 @@ import org.faioffice.app.files.FilesModel
 import org.faioffice.app.files.SampleFiles
 import org.faioffice.app.i18n.AppLanguage
 import org.faioffice.app.screens.LocalPdfRenderContext
+import org.faioffice.app.screens.LocalViewerStart
+import org.faioffice.app.screens.ViewerDialog
+import org.faioffice.app.screens.ViewerPanel
+import org.faioffice.app.screens.ViewerStart
 import org.faioffice.app.shell.Destination
 import org.faioffice.app.shell.FileView
 import org.faioffice.app.shell.ShellNavigator
@@ -61,17 +65,27 @@ class PdfViewerShotTest {
 
     private fun failure(error: PdfError): suspend () -> PdfResult<PdfDocument> = { PdfResult.Failure(error) }
 
-    private val states: List<Pair<String, suspend () -> PdfResult<PdfDocument>>> =
+    private val manual: suspend () -> PdfResult<PdfDocument> = { PdfResult.Success(PaperDocument(148, outline = MANUAL)) }
+
+    private val states: List<Triple<String, suspend () -> PdfResult<PdfDocument>, ViewerStart?>> =
         listOf(
-            "viewer" to { PdfResult.Success(PaperDocument(148)) },
-            "viewer_read_only" to { PdfResult.Success(PaperDocument(12, PdfFormType.XfaWithFallback)) },
-            "loading" to { awaitCancellation() },
-            "password" to failure(PdfError.PasswordRequired),
-            "password_wrong" to failure(PdfError.WrongPassword),
-            "damaged" to failure(PdfError.Damaged),
-            "unsupported" to failure(PdfError.Unsupported(PdfError.Feature.XfaForm)),
-            "missing" to failure(PdfError.File(FileError.NotFound)),
-            "permission" to failure(PdfError.File(FileError.PermissionLost)),
+            Triple("viewer", { PdfResult.Success(PaperDocument(148)) }, null),
+            Triple("viewer_read_only", { PdfResult.Success(PaperDocument(12, PdfFormType.XfaWithFallback)) }, null),
+            Triple("loading", { awaitCancellation() }, null),
+            Triple("password", failure(PdfError.PasswordRequired), null),
+            Triple("password_wrong", failure(PdfError.WrongPassword), null),
+            Triple("damaged", failure(PdfError.Damaged), null),
+            Triple("unsupported", failure(PdfError.Unsupported(PdfError.Feature.XfaForm)), null),
+            Triple("missing", failure(PdfError.File(FileError.NotFound)), null),
+            Triple("permission", failure(PdfError.File(FileError.PermissionLost)), null),
+            // P4.4b: panels and dialogs.
+            Triple("thumbnails", manual, ViewerStart(panel = ViewerPanel.Thumbnails)),
+            Triple("outline", manual, ViewerStart(panel = ViewerPanel.Outline)),
+            Triple("outline_empty", { PdfResult.Success(PaperDocument(148)) }, ViewerStart(panel = ViewerPanel.Outline)),
+            Triple("goto", manual, ViewerStart(dialog = ViewerDialog.GoToPage)),
+            Triple("goto_invalid", manual, ViewerStart(dialog = ViewerDialog.GoToPage, goToText = "412", checkGoTo = true)),
+            Triple("doc_info", manual, ViewerStart(dialog = ViewerDialog.DocumentInfo)),
+            Triple("link", manual, ViewerStart(dialog = ViewerDialog.ExternalLink(LINK))),
         )
 
     private fun shot(
@@ -80,6 +94,7 @@ class PdfViewerShotTest {
         mode: ThemeMode,
         language: AppLanguage,
         answer: suspend () -> PdfResult<PdfDocument>,
+        start: ViewerStart?,
     ) {
         val sample = SampleFiles()
         val engine = ScriptedPdfEngine { _, _ -> answer() }
@@ -95,7 +110,10 @@ class PdfViewerShotTest {
             }
         val scene =
             ImageComposeScene(size.first, size.second, Density(1f)) {
-                CompositionLocalProvider(LocalPdfRenderContext provides EmptyCoroutineContext) {
+                CompositionLocalProvider(
+                    LocalPdfRenderContext provides EmptyCoroutineContext,
+                    LocalViewerStart provides start,
+                ) {
                     App(mode, language, navigator = nav, files = model)
                 }
             }
@@ -116,9 +134,9 @@ class PdfViewerShotTest {
         for ((themeName, mode) in themes) {
             for ((tag, language) in languages) {
                 for ((w, h) in sizes) {
-                    for ((state, answer) in states) {
+                    for ((state, answer, start) in states) {
                         val file = File(outDir, "${themeName}_${w}x${h}_pdf_${state}_$tag.png")
-                        shot(file, w to h, mode, language, answer)
+                        shot(file, w to h, mode, language, answer, start)
                     }
                 }
             }
@@ -128,6 +146,36 @@ class PdfViewerShotTest {
     private companion object {
         const val FRAMES = 8
         const val FRAME_NANOS = 50_000_000L
+
+        /** A real-length address: the dialog shows it whole. */
+        const val LINK =
+            "https://destek.ornek-uretici.com.tr/kilavuzlar/camasir-makinesi/ws-9120/garanti-ve-servis?dil=tr&bolum=7"
+
+        /** A manual's outline at real length, Turkish titles, three levels, one web entry. */
+        val MANUAL: List<PdfOutlineItem> =
+            listOf(
+                PdfOutlineItem("Güvenlik uyarıları", 2, null),
+                PdfOutlineItem(
+                    "Kurulum",
+                    8,
+                    null,
+                    listOf(
+                        PdfOutlineItem("Ambalajın açılması ve taşıma cıvatalarının sökülmesi", 9, null),
+                        PdfOutlineItem(
+                            "Su bağlantısı",
+                            12,
+                            null,
+                            listOf(PdfOutlineItem("Su giriş hortumunun musluğa bağlanması", 13, null)),
+                        ),
+                        PdfOutlineItem("Elektrik bağlantısı", 15, null),
+                    ),
+                ),
+                PdfOutlineItem("Programlar ve tüketim değerleri", 22, null),
+                PdfOutlineItem("Bakım ve temizlik", 61, null),
+                PdfOutlineItem("Arıza giderme: hata kodları E01–E35 ve yapılması gerekenler", 87, null),
+                PdfOutlineItem("Teknik özellikler", 131, null),
+                PdfOutlineItem("Garanti ve servis (web)", null, LINK),
+            )
     }
 }
 
@@ -135,11 +183,26 @@ class PdfViewerShotTest {
 private class PaperDocument(
     override val pageCount: Int,
     private val formType: PdfFormType = PdfFormType.None,
+    private val outline: List<PdfOutlineItem> = emptyList(),
 ) : PdfDocument {
     override suspend fun pageSize(index: Int): PdfResult<PdfPageSize> = PdfResult.Success(A4)
 
     override suspend fun metadata(): PdfResult<PdfMetadata> =
-        PdfResult.Success(PdfMetadata(null, null, null, null, null, null, null, null, "1.7", formType, 0))
+        PdfResult.Success(
+            PdfMetadata(
+                title = "Kullanım Kılavuzu — Çamaşır Makinesi WŞ-9120".takeIf { outline.isNotEmpty() },
+                author = "Örnek Üretici A.Ş. Teknik Yayınlar Birimi".takeIf { outline.isNotEmpty() },
+                subject = null,
+                keywords = null,
+                creator = null,
+                producer = null,
+                creationDate = null,
+                modificationDate = null,
+                version = "1.7",
+                formType = formType,
+                signatureCount = 0,
+            ),
+        )
 
     override suspend fun renderPage(
         index: Int,
@@ -176,7 +239,7 @@ private class PaperDocument(
 
     override suspend fun links(index: Int): PdfResult<List<PdfLink>> = PdfResult.Success(emptyList())
 
-    override suspend fun outline(): PdfResult<List<PdfOutlineItem>> = PdfResult.Success(emptyList())
+    override suspend fun outline(): PdfResult<List<PdfOutlineItem>> = PdfResult.Success(outline)
 
     override suspend fun close() = Unit
 

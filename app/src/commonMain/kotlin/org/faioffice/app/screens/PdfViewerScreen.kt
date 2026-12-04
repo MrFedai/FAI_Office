@@ -118,6 +118,20 @@ import kotlin.coroutines.CoroutineContext
 /** Where the viewer renders its tiles: the engine's own thread plus this context (tests: the scene's thread). */
 val LocalPdfRenderContext = staticCompositionLocalOf<CoroutineContext> { Dispatchers.Default }
 
+/**
+ * What a viewer opens with instead of nothing (screenshots and tests): a panel, a dialog, and for Go to page the
+ * typed text, checked at once when [checkGoTo].
+ */
+data class ViewerStart(
+    val panel: ViewerPanel? = null,
+    val dialog: ViewerDialog? = null,
+    val goToText: String? = null,
+    val checkGoTo: Boolean = false,
+)
+
+/** The [ViewerStart] of viewers below; null in the app. */
+val LocalViewerStart = staticCompositionLocalOf<ViewerStart?> { null }
+
 /** Quiet time on a page before it is noted as the file's last page in the library. */
 private const val LAST_PAGE_DELAY_MS = 800L
 
@@ -178,7 +192,12 @@ fun PdfViewerScreen(
     }
     val position = rememberSaveable(ref, stateSaver = PdfViewerPosition.Saver) { mutableStateOf(PdfViewerPosition()) }
     val resumed = rememberSaveable(ref) { mutableStateOf(false) }
-    val ui = ViewerUi(rememberSaveable(ref) { mutableStateOf(null) }, remember(ref) { mutableStateOf(null) })
+    val start = LocalViewerStart.current
+    val ui =
+        ViewerUi(
+            rememberSaveable(ref) { mutableStateOf(start?.panel?.name) },
+            remember(ref) { mutableStateOf(start?.dialog) },
+        )
     val name = files.nameOf(ref) ?: stringResource(Res.string.info_unknown)
     val view = ViewerScope(ref, files, navigator, layout, model, name)
     val ready = status as? PdfViewStatus.Ready
@@ -250,7 +269,9 @@ fun PdfViewerScreen(
             val close = { ui.dialog.value = null }
             when (dialog) {
                 ViewerDialog.GoToPage -> {
-                    GoToPageDialog(layout, canvas.currentPage, canvas.pageCount, goTo, close)
+                    val checked = start?.checkGoTo == true
+                    val count = canvas.pageCount
+                    GoToPageDialog(layout, canvas.currentPage, count, goTo, close, start?.goToText, checked)
                 }
 
                 ViewerDialog.DocumentInfo -> {

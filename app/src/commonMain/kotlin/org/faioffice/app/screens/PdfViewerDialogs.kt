@@ -178,10 +178,12 @@ internal fun GoToPageDialog(
     pageCount: Int,
     goTo: (Int) -> Unit,
     dismiss: () -> Unit,
+    typed: String? = null,
+    checked: Boolean = false,
 ) {
     val colors = FaiTheme.colors
-    var text by remember { mutableStateOf((current + 1).toString()) }
-    var invalid by remember { mutableStateOf(false) }
+    var text by remember { mutableStateOf(typed ?: (current + 1).toString()) }
+    var invalid by remember { mutableStateOf(checked && parsePageInput(text, pageCount) == PageInput.Invalid) }
     var focused by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
