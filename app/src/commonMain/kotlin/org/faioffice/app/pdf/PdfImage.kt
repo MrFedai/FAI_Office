@@ -1,0 +1,37 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was
+ * not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/. */
+
+package org.faioffice.app.pdf
+
+import androidx.compose.ui.graphics.ImageBitmap
+import org.faioffice.engines.pdf.PdfBitmap
+
+/**
+ * The engine's pixels as an image the canvas draws, made off the main thread; the [PdfBitmap] array is garbage
+ * afterwards, so the cache holds one copy of each tile. Android: a hardware bitmap (pixels in graphics memory
+ * only); Skia platforms: a raster image in native memory.
+ */
+expect fun PdfBitmap.toImageBitmap(): ImageBitmap
+
+private const val SHIFT_GREEN = 8
+private const val SHIFT_RED = 16
+private const val SHIFT_ALPHA = 24
+
+/**
+ * `0xAARRGGBB` pixels as bytes in B, G, R, A order: Skia's native 32-bit layout on little-endian machines
+ * (`ColorType.BGRA_8888`), every platform the app runs on.
+ */
+internal fun argbToBgraBytes(argb: IntArray): ByteArray {
+    val out = ByteArray(argb.size * BYTES_PER_PIXEL)
+    var o = 0
+    for (pixel in argb) {
+        out[o] = pixel.toByte()
+        out[o + 1] = (pixel ushr SHIFT_GREEN).toByte()
+        out[o + 2] = (pixel ushr SHIFT_RED).toByte()
+        out[o + 3] = (pixel ushr SHIFT_ALPHA).toByte()
+        o += BYTES_PER_PIXEL
+    }
+    return out
+}
+
+internal const val BYTES_PER_PIXEL = 4

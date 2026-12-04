@@ -25,6 +25,7 @@ import org.faioffice.core.AppInfo
 fun main(args: Array<String>) {
     // Before any window: a second launch hands its files to the running app and ends here (P3.5).
     val files = DesktopFiles.start(args) ?: return
+    val pdf = budgetPdf()
     application {
         Window(
             onCloseRequest = ::exitApplication,
@@ -35,9 +36,13 @@ fun main(args: Array<String>) {
                 files.attach(window)
                 onDispose { files.detach(window) }
             }
-            Box(Modifier.fillMaxSize().fileDrop(files)) { App(files = rememberFilesModel(files.services)) }
+            Box(Modifier.fillMaxSize().fileDrop(files)) {
+                App(files = rememberFilesModel(files.services))
+                // PDF budget run (ci/budget.sh): the canvas over the app; it measures and exits on its own.
+                if (pdf != null) PdfBudgetProbe(pdf)
+            }
             CdsArchiveAfterFirstFrame()
-            BudgetProbe()
+            if (pdf == null) BudgetProbe()
         }
     }
 }

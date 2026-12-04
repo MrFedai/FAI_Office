@@ -57,7 +57,7 @@ internal fun probeLine(line: String) {
 }
 
 /** Proportional set size of this process in KB, from /proc/self/smaps_rollup; null where that file does not exist. */
-private fun pssKb(): Long? =
+internal fun pssKb(): Long? =
     File("/proc/self/smaps_rollup")
         .takeIf { it.canRead() }
         ?.readLines()

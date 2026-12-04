@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import org.faioffice.app.App
 import org.faioffice.app.files.AndroidFiles
 import org.faioffice.app.files.rememberFilesModel
+import org.faioffice.app.pdf.AndroidPdfBudget
 import org.faioffice.app.shell.rememberShellNavigator
 
 class MainActivity :
@@ -42,6 +43,8 @@ class MainActivity :
         files.attach(this)
         // A re-created activity gets its old intent again; it was handled the first time.
         if (savedInstanceState == null) files.onIntent(intent)
+        // PDF budget run (ci/budget.sh, P4.3): the canvas over the app; null in every normal start.
+        val budgetPdf = AndroidPdfBudget.path(this, intent)
         setContent {
             val navigator = rememberShellNavigator()
             // Predictive back: the gesture progress scales the content; release goes back, cancel restores.
@@ -54,7 +57,9 @@ class MainActivity :
                     navigator.backProgress = 0f
                 }
             }
-            App(navigator = navigator, touch = true, files = rememberFilesModel(files.services))
+            AndroidPdfBudget.Overlay(budgetPdf) {
+                App(navigator = navigator, touch = true, files = rememberFilesModel(files.services))
+            }
         }
     }
 
