@@ -12,7 +12,7 @@ package org.faioffice.engines.pdf
  */
 @Suppress("TooManyFunctions") // one function per bridge entry point
 internal object PdfiumNative {
-    const val ABI: Int = 3
+    const val ABI: Int = 4
 
     // FPDF_GetLastError() codes (fpdfview.h) and the bridge's own codes.
     const val ERR_UNKNOWN: Int = 1
@@ -23,6 +23,10 @@ internal object PdfiumNative {
     const val ERR_PAGE: Int = 6
     const val ERR_OUT_OF_MEMORY: Int = 100
     const val ERR_BITMAP: Int = 101
+    const val ERR_ARGUMENT: Int = 102
+    const val ERR_IMPORT: Int = 103
+    const val ERR_SAVE: Int = 104
+    const val ERR_WRITE: Int = 105
 
     // FORMTYPE_* (fpdf_formfill.h).
     const val FORM_NONE: Int = 0
@@ -164,6 +168,19 @@ internal object PdfiumNative {
         link: Long,
     ): ByteArray?
 
+    /**
+     * Builds a new document (P4.9): output page i is page `pages[i]` of the document handle `sources[sourceOf[i]]`,
+     * turned `turns[i]` quarter turns clockwise on top of its own /Rotate, and saves it whole through [sink]
+     * ([ComposeSink.write], called from C). The source documents do not change. Returns 0 or an error code.
+     */
+    @JvmStatic external fun compose(
+        sources: LongArray,
+        sourceOf: IntArray,
+        pages: IntArray,
+        turns: IntArray,
+        sink: ComposeSink,
+    ): Int
+
     /** The typed error for bridge code [code]; [passwordGiven] tells a wrong password from a missing one. */
     fun error(
         code: Int,
@@ -175,7 +192,9 @@ internal object PdfiumNative {
             ERR_PASSWORD -> if (passwordGiven) PdfError.WrongPassword else PdfError.PasswordRequired
             ERR_SECURITY -> PdfError.Unsupported(PdfError.Feature.SecurityHandler)
             ERR_PAGE -> PdfError.PageNotFound
-            ERR_OUT_OF_MEMORY, ERR_BITMAP -> PdfError.OutOfMemory
+            ERR_OUT_OF_MEMORY, ERR_BITMAP, ERR_WRITE -> PdfError.OutOfMemory
+            ERR_IMPORT -> PdfError.Damaged
+            ERR_ARGUMENT -> PdfError.InvalidArgument("page or document outside the request")
             else -> PdfError.Unknown(code)
         }
 

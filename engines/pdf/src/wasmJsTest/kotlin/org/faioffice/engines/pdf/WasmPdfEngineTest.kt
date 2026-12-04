@@ -24,4 +24,12 @@ class WasmPdfEngineTest {
             val files = InMemoryFileAccess()
             assertEquals(result, engine.open(files, files.addFile("/a.pdf", TestPdf.bytes)))
         }
+
+    @Test
+    fun webEditorReportsNotAvailable() =
+        runTest {
+            val error = createPdfEditor().compose(emptyList()).errorOrNull()
+            assertIs<PdfError.NotAvailable>(error)
+            assertTrue(error.reason.contains("Phase 10"))
+        }
 }

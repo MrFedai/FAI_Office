@@ -7,3 +7,7 @@
 -keep class org.faioffice.engines.pdf.ReaderSource {
     boolean read(long, byte[], int);
 }
+# The save callback of page editing (P4.9, FPDF_SaveAsCopy): ComposeSink.write(byte[], int), called from C only.
+-keep class org.faioffice.engines.pdf.ComposeSink {
+    boolean write(byte[], int);
+}

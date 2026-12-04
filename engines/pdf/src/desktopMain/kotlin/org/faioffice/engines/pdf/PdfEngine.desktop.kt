@@ -8,6 +8,9 @@ import java.io.File
 /** Desktop JVM: PDFium and the bridge from the app's resources folder (see [DesktopPdfiumLibraries]). */
 actual fun createPdfEngine(): PdfEngine = NativePdfEngine { DesktopPdfiumLibraries.load() }
 
+/** Page editing over the bridge (P4.9): it works on documents the engine opened, so the libraries are loaded. */
+actual fun createPdfEditor(): PdfEditor = NativePdfEditor
+
 /**
  * Finds and loads PDFium (`libpdfium.so` / `pdfium.dll`) and the JNI bridge (`libfaipdf.so` / `faipdf.dll`), the
  * same way on every desktop OS. The first folder holding both wins:

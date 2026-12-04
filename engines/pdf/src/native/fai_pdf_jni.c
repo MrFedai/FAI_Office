@@ -25,16 +25,22 @@
 #include "fpdf_doc.h"
 #include "fpdf_edit.h"
 #include "fpdf_formfill.h"
+#include "fpdf_ppo.h"
+#include "fpdf_save.h"
 #include "fpdf_signature.h"
 #include "fpdf_text.h"
 #include "fpdfview.h"
 
 /* Must equal PdfiumNative.ABI; raised whenever a signature below changes. */
-#define FAI_BRIDGE_ABI 3
+#define FAI_BRIDGE_ABI 4
 
 /* Codes beyond FPDF_ERR_* (fpdfview.h), mirrored in PdfiumNative. */
 #define FAI_ERR_OUT_OF_MEMORY 100
 #define FAI_ERR_BITMAP 101
+#define FAI_ERR_ARGUMENT 102
+#define FAI_ERR_IMPORT 103
+#define FAI_ERR_SAVE 104
+#define FAI_ERR_WRITE 105
 
 #define FAI_JNI(name) Java_org_faioffice_engines_pdf_PdfiumNative_##name
 
@@ -495,4 +501,167 @@ JNIEXPORT jint JNICALL FAI_JNI(linkPage)(JNIEnv *env, jclass cls, jlong handle, 
 JNIEXPORT jbyteArray JNICALL FAI_JNI(linkUri)(JNIEnv *env, jclass cls, jlong handle, jlong link) {
     (void)cls;
     return target_uri(env, pdf_of(handle), FPDFLink_GetAction((FPDF_LINK)(intptr_t)link));
+}
+
+/* ---- Page editing (P4.9) ------------------------------------------------------------------------------------- */
+
+/* Bytes handed to the Kotlin sink per call while saving. */
+#define FAI_WRITE_CHUNK (64 * 1024)
+
+/* FPDF_FILEWRITE that hands every block to the Kotlin sink's boolean write(byte[] buffer, int length). */
+typedef struct {
+    FPDF_FILEWRITE base; /* first: PDFium hands back a pointer to it */
+    JNIEnv *env;
+    jobject sink;
+    jmethodID write;
+    jbyteArray buffer;
+    int failed;
+} fai_writer;
+
+static int write_block(FPDF_FILEWRITE *self, const void *data, unsigned long size) {
+    fai_writer *w = (fai_writer *)self;
+    JNIEnv *env = w->env;
+    const unsigned char *p = data;
+    while (!w->failed && size > 0) {
+        jsize n = size > FAI_WRITE_CHUNK ? FAI_WRITE_CHUNK : (jsize)size;
+        (*env)->SetByteArrayRegion(env, w->buffer, 0, n, (const jbyte *)p);
+        jboolean ok = (*env)->CallBooleanMethod(env, w->sink, w->write, w->buffer, (jint)n);
+        if ((*env)->ExceptionCheck(env)) {
+            (*env)->ExceptionClear(env);
+            ok = JNI_FALSE;
+        }
+        if (!ok) w->failed = 1;
+        p += n;
+        size -= (unsigned long)n;
+    }
+    return !w->failed;
+}
+
+/*
+ * Imports the output pages of source s at the end of dest, in output order (the positions i with source_of[i] == s).
+ * One FPDF_ImportPagesByIndex call per batch, so objects the pages share (fonts, images) are copied once; a page
+ * asked for twice goes to a later batch (an index appears at most once per call). at[i] receives the index in dest
+ * of output page i. Returns 0 or an error code; idx and taken are scratch arrays of n entries.
+ */
+static int import_source(FPDF_DOCUMENT dest, FPDF_DOCUMENT src, int s, const jint *source_of, const jint *pages,
+                         jsize n, int *at, int *idx, unsigned char *taken) {
+    int src_count = FPDF_GetPageCount(src);
+    memset(taken, 0, (size_t)n);
+    for (;;) {
+        int k = 0;
+        int base = FPDF_GetPageCount(dest);
+        for (jsize i = 0; i < n; i++) {
+            if (taken[i] || source_of[i] != s) continue;
+            if (pages[i] < 0 || pages[i] >= src_count) return FAI_ERR_ARGUMENT;
+            int repeated = 0;
+            for (int j = 0; j < k && !repeated; j++) repeated = idx[j] == pages[i];
+            if (repeated) continue;
+            at[i] = base + k;
+            idx[k++] = pages[i];
+            taken[i] = 1;
+        }
+        if (k == 0) return 0;
+        if (!FPDF_ImportPagesByIndex(dest, src, idx, (unsigned long)k, base)) return FAI_ERR_IMPORT;
+        if (FPDF_GetPageCount(dest) != base + k) return FAI_ERR_IMPORT;
+    }
+}
+
+/* Puts dest's pages in output order (at[i]: where output page i is now) and turns them by turns[i] quarter turns. */
+static int arrange(FPDF_DOCUMENT dest, const int *at, const jint *turns, jsize n) {
+    int moved = 0;
+    for (jsize i = 0; i < n && !moved; i++) moved = at[i] != (int)i;
+    /* Moving every page, in output order, to the front leaves the document in that order. */
+    if (moved && !FPDF_MovePages(dest, at, (unsigned long)n, 0)) return FAI_ERR_IMPORT;
+    for (jsize i = 0; i < n; i++) {
+        if ((turns[i] & 3) == 0) continue;
+        FPDF_PAGE page = FPDF_LoadPage(dest, (int)i);
+        if (page == NULL) return FAI_ERR_IMPORT;
+        int rotation = FPDFPage_GetRotation(page);
+        FPDFPage_SetRotation(page, ((rotation < 0 ? 0 : rotation) + turns[i]) & 3);
+        FPDF_ClosePage(page);
+    }
+    return 0;
+}
+
+/* Saves dest as a whole new file (no incremental update) through sink.write(byte[], int). */
+static int save_to(JNIEnv *env, FPDF_DOCUMENT dest, jobject sink) {
+    fai_writer w;
+    memset(&w, 0, sizeof w);
+    w.base.version = 1;
+    w.base.WriteBlock = write_block;
+    w.env = env;
+    w.sink = sink;
+    jclass sinkClass = (*env)->GetObjectClass(env, sink);
+    w.write = (*env)->GetMethodID(env, sinkClass, "write", "([BI)Z");
+    (*env)->DeleteLocalRef(env, sinkClass);
+    if (w.write == NULL) {
+        (*env)->ExceptionClear(env);
+        return FAI_ERR_ARGUMENT;
+    }
+    w.buffer = (*env)->NewByteArray(env, FAI_WRITE_CHUNK);
+    if (w.buffer == NULL) {
+        (*env)->ExceptionClear(env);
+        return FAI_ERR_OUT_OF_MEMORY;
+    }
+    int saved = FPDF_SaveAsCopy(dest, &w.base, FPDF_NO_INCREMENTAL);
+    (*env)->DeleteLocalRef(env, w.buffer);
+    if (w.failed) return FAI_ERR_WRITE;
+    return saved ? 0 : FAI_ERR_SAVE;
+}
+
+/*
+ * Builds a new document from pages of open documents and saves it through sink (P4.9): output page i is page
+ * pages[i] of document sources[source_of[i]], turned turns[i] quarter turns clockwise on top of its own /Rotate.
+ * Every operation of the page grid (order, rotation, deletion, extraction, merge, split) ends in one such call, so
+ * the open documents themselves never change. Returns 0 or an error code.
+ */
+JNIEXPORT jint JNICALL FAI_JNI(compose)(JNIEnv *env, jclass cls, jlongArray sources, jintArray source_of,
+                                        jintArray pages, jintArray turns, jobject sink) {
+    (void)cls;
+    jsize sources_n = (*env)->GetArrayLength(env, sources);
+    jsize n = (*env)->GetArrayLength(env, pages);
+    if (n <= 0 || sources_n <= 0 || (*env)->GetArrayLength(env, source_of) != n ||
+        (*env)->GetArrayLength(env, turns) != n)
+        return FAI_ERR_ARGUMENT;
+    jlong *docs = malloc((size_t)sources_n * sizeof(jlong));
+    jint *of = malloc((size_t)n * sizeof(jint));
+    jint *pg = malloc((size_t)n * sizeof(jint));
+    jint *tn = malloc((size_t)n * sizeof(jint));
+    int *at = malloc((size_t)n * sizeof(int));
+    int *idx = malloc((size_t)n * sizeof(int));
+    unsigned char *taken = malloc((size_t)n);
+    FPDF_DOCUMENT dest = NULL;
+    int code = 0;
+    if (docs == NULL || of == NULL || pg == NULL || tn == NULL || at == NULL || idx == NULL || taken == NULL) {
+        code = FAI_ERR_OUT_OF_MEMORY;
+    } else {
+        (*env)->GetLongArrayRegion(env, sources, 0, sources_n, docs);
+        (*env)->GetIntArrayRegion(env, source_of, 0, n, of);
+        (*env)->GetIntArrayRegion(env, pages, 0, n, pg);
+        (*env)->GetIntArrayRegion(env, turns, 0, n, tn);
+        for (jsize i = 0; i < n && code == 0; i++) {
+            if (of[i] < 0 || of[i] >= sources_n) code = FAI_ERR_ARGUMENT;
+        }
+        for (jsize s = 0; s < sources_n && code == 0; s++) {
+            if (docs[s] == 0) code = FAI_ERR_ARGUMENT;
+        }
+    }
+    if (code == 0 && (dest = FPDF_CreateNewDocument()) == NULL) code = FAI_ERR_OUT_OF_MEMORY;
+    for (jsize s = 0; s < sources_n && code == 0; s++) {
+        code = import_source(dest, pdf_of(docs[s]), (int)s, of, pg, n, at, idx, taken);
+    }
+    if (code == 0) code = arrange(dest, at, tn, n);
+    if (code == 0) {
+        FPDF_CopyViewerPreferences(dest, pdf_of(docs[0]));
+        code = save_to(env, dest, sink);
+    }
+    if (dest != NULL) FPDF_CloseDocument(dest);
+    free(docs);
+    free(of);
+    free(pg);
+    free(tn);
+    free(at);
+    free(idx);
+    free(taken);
+    return code;
 }

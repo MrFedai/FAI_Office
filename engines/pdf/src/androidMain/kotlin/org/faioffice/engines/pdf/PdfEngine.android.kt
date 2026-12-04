@@ -10,6 +10,9 @@ package org.faioffice.engines.pdf
  */
 actual fun createPdfEngine(): PdfEngine = NativePdfEngine(::loadAndroidLibraries)
 
+/** Page editing over the bridge (P4.9): it works on documents the engine opened, so the libraries are loaded. */
+actual fun createPdfEditor(): PdfEditor = NativePdfEditor
+
 private fun loadAndroidLibraries(): String? =
     try {
         // libfaipdf.so needs libpdfium.so (DT_NEEDED); loading PDFium first resolves it from the app's library folder.

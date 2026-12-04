@@ -21,6 +21,9 @@ internal class NativePdfDocument(
     /** Completed when the document closes; a document opened through a FileRef holds its file until then. */
     val closed = CompletableDeferred<Unit>()
 
+    /** The bridge handle for [NativePdfEditor] (engine thread only); 0 once closed. */
+    val handleOnEngineThread: Long get() = handle
+
     // Page index to page handle, least recently used first.
     private val pages = LinkedHashMap<Int, Long>(PAGE_CACHE + 1, LOAD_FACTOR, true)
 
