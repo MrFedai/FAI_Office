@@ -159,7 +159,7 @@ class PdfTextSearchTest {
     companion object {
         /** [text] laid out 10 pt per character, lines 20 pt apart and 12 tall; a line break has no box. */
         fun lines(text: String): PdfPageText {
-            val codePoints = codePointsOf(text)
+            val codePoints = testCodePoints(text)
             val boxes = DoubleArray(codePoints.size * 4)
             var line = 0
             var column = 0
@@ -214,3 +214,23 @@ private class TextDocument(
 
     override suspend fun close() = Unit
 }
+
+/** Code points of [text] for the test pages (the Android host test cannot see the engine's internal helper). */
+private fun testCodePoints(text: String): IntArray {
+    val out = ArrayList<Int>(text.length)
+    var i = 0
+    while (i < text.length) {
+        val c = text[i]
+        val next = text.getOrNull(i + 1)
+        if (c.isHighSurrogate() && next != null && next.isLowSurrogate()) {
+            out += SUPPLEMENTARY_START + ((c - Char.MIN_HIGH_SURROGATE) shl 10) + (next - Char.MIN_LOW_SURROGATE)
+            i += 2
+        } else {
+            out += c.code
+            i++
+        }
+    }
+    return out.toIntArray()
+}
+
+private const val SUPPLEMENTARY_START = 0x10000
