@@ -108,7 +108,8 @@
     "pdfThumb": 96,
     "dialogNarrow": 440,
     "pdfSelectionHandle": 20,
-    "pdfGridThumb": 144
+    "pdfGridThumb": 144,
+    "annotToolCell": 48
   },
   "breakpoints": {
     "medium": 600,

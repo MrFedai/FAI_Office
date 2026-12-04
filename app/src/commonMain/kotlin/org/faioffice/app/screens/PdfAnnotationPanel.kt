@@ -16,6 +16,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -48,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -73,10 +75,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceIn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
@@ -157,6 +162,7 @@ import org.faioffice.app.shell.VerticalHairline
 import org.faioffice.app.shell.activateOnKeys
 import org.faioffice.app.shell.focusRing
 import org.faioffice.app.shell.rememberInteraction
+import org.faioffice.app.theme.FaiAlpha
 import org.faioffice.app.theme.FaiColors
 import org.faioffice.app.theme.FaiRadius
 import org.faioffice.app.theme.FaiSize
@@ -460,7 +466,8 @@ internal fun AnnotationLayer(
  * Tool strip under the viewer bar while annotating (DESIGN.md "PDF annotations"): `surface`, hairline below. The tools
  * (select, highlight, underline, strikeout, pen, sticky note, text box; the chosen one `primarySoft`), the colour
  * palette, the pen widths while the pen is chosen, then the annotation panel button and Save (primary, enabled while
- * there are unsaved changes). Under them the hint of the tool, or what the last action reported.
+ * there are unsaved changes). On a phone they take rows that never scroll ([PhoneToolRows]). Under them the hint of
+ * the tool, or what the last action reported.
  */
 @Composable
 internal fun AnnotationToolbar(
@@ -473,57 +480,142 @@ internal fun AnnotationToolbar(
     val colors = FaiTheme.colors
     val target = layout.controlHeight
     val scope = rememberCoroutineScope()
-    val phone = layout == ShellLayout.Phone
     val toolsName = stringResource(Res.string.annot_tools)
+    val canSave = save.changed && !save.busy && save.canSave
+    val choose = { tool: AnnotationTool ->
+        state.choose(tool)
+        // Text selected before the tool was chosen is marked at once.
+        if (selection != null) scope.launch { state.markSelection(selection) }
+    }
     Column(Modifier.fillMaxWidth().background(colors.surface)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = if (phone) FaiSpace.s4 else FaiSpace.s8),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(FaiSpace.s4),
-        ) {
+        if (layout == ShellLayout.Phone) {
+            PhoneToolRows(state, target, toolsName, choose, onSave.takeIf { canSave })
+        } else {
             Row(
-                Modifier
-                    .weight(1f)
-                    .horizontalScroll(rememberScrollState())
-                    .semantics { contentDescription = toolsName },
+                Modifier.fillMaxWidth().padding(horizontal = FaiSpace.s8),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(FaiSpace.s2),
+                horizontalArrangement = Arrangement.spacedBy(FaiSpace.s4),
             ) {
-                for (tool in AnnotationTool.entries) {
-                    IconButton(tool.icon, stringResource(tool.label), target, selected = state.tool == tool) {
-                        state.choose(tool)
-                        // Text selected before the tool was chosen is marked at once.
-                        if (selection != null) scope.launch { state.markSelection(selection) }
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState())
+                        .semantics { contentDescription = toolsName },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(FaiSpace.s2),
+                ) {
+                    for (tool in AnnotationTool.entries) {
+                        IconButton(tool.icon, stringResource(tool.label), target, state.tool == tool) { choose(tool) }
                     }
-                }
-                if (!phone) {
                     ToolDivider(target)
-                    StyleButtons(state, target)
+                    Swatches(state, target)
+                    PenWidths(state, target, divider = true)
                 }
+                ListButton(state, target)
+                PrimaryButton(stringResource(Res.string.save_action), FaiIcons.save, target, onSave.takeIf { canSave })
             }
-            IconButton(FaiIcons.messageSquareText, stringResource(Res.string.annot_list), target, state.listOpen) {
-                state.listOpen = !state.listOpen
-            }
-            val saveLabel = stringResource(Res.string.save_action)
-            val canSave = save.changed && !save.busy && save.canSave
-            PrimaryButton(saveLabel, FaiIcons.save, target, onSave.takeIf { canSave })
-        }
-        // A phone has no room for both: the colours (and the pen widths) take a second row.
-        if (phone) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = FaiSpace.s4).horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(FaiSpace.s2),
-            ) { StyleButtons(state, target) }
         }
         AnnotationHint(layout, state, save)
         Hairline()
     }
 }
 
-/** The palette, then the pen widths while the pen is chosen. */
+/**
+ * The phone strip, nothing off screen: the seven tools spread over the first row; the six colours, the panel button
+ * and an icon Save over the second; the pen widths in a third row while the pen is chosen. A cell is the width over
+ * the fuller row's count, at most `annotToolCell` and never under the touch minimum, and is the touch target; what
+ * it draws keeps its own size.
+ */
 @Composable
-private fun StyleButtons(
+private fun PhoneToolRows(
+    state: PdfAnnotationState,
+    target: Dp,
+    toolsName: String,
+    choose: (AnnotationTool) -> Unit,
+    onSave: (() -> Unit)?,
+) {
+    val palette = annotationPalette(FaiTheme.colors)
+    // The second row also holds the panel button and Save.
+    val cells = maxOf(AnnotationTool.entries.size, palette.size + 2)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cell = (maxWidth / cells).coerceIn(target, FaiSize.annotToolCell)
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().semantics { contentDescription = toolsName },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                for (tool in AnnotationTool.entries) {
+                    IconButton(tool.icon, stringResource(tool.label), cell, state.tool == tool) { choose(tool) }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                Swatches(state, cell)
+                ListButton(state, cell)
+                SaveIconButton(stringResource(Res.string.save_action), cell, onSave)
+            }
+            if (state.tool == AnnotationTool.Pen) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) { PenWidths(state, cell, divider = false) }
+            }
+        }
+    }
+}
+
+/** Opens and closes the annotation panel. */
+@Composable
+private fun ListButton(
+    state: PdfAnnotationState,
+    target: Dp,
+) {
+    IconButton(FaiIcons.messageSquareText, stringResource(Res.string.annot_list), target, state.listOpen) {
+        state.listOpen = !state.listOpen
+    }
+}
+
+/**
+ * Save as an icon (phone): a `control` square of `primary` with the save icon in `onPrimary`, centred in a [cell]
+ * touch target and read out as [label]. A null [onClick] draws it at the disabled opacity, marked disabled.
+ */
+@Composable
+private fun SaveIconButton(
+    label: String,
+    cell: Dp,
+    onClick: (() -> Unit)?,
+) {
+    val colors = FaiTheme.colors
+    val interaction = rememberInteraction()
+    val shape = RoundedCornerShape(FaiRadius.control)
+    val behaviour =
+        if (onClick != null) {
+            Modifier
+                .focusRing(interaction, shape)
+                .activateOnKeys(onClick)
+                .clickable(interaction.source, null, role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = label }
+        } else {
+            Modifier.alpha(FaiAlpha.DISABLED).semantics {
+                contentDescription = label
+                role = Role.Button
+                disabled()
+            }
+        }
+    Box(Modifier.size(cell).then(behaviour), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(FaiSize.control).background(colors.primary, shape), contentAlignment = Alignment.Center) {
+            FaiIcon(FaiIcons.save, colors.onPrimary)
+        }
+    }
+}
+
+/** The colour palette. */
+@Composable
+private fun Swatches(
     state: PdfAnnotationState,
     target: Dp,
 ) {
@@ -532,12 +624,20 @@ private fun StyleButtons(
         val argb = color.toArgb()
         Swatch(color, stringResource(name), state.color == argb, target) { scope.launch { state.recolor(argb) } }
     }
-    if (state.tool == AnnotationTool.Pen) {
-        ToolDivider(target)
-        for (width in PenWidth.entries) {
-            WidthButton(width, stringResource(width.label), state.penWidth == width, target) {
-                state.penWidth = width
-            }
+}
+
+/** The pen widths while the pen is chosen, after a divider when [divider]. */
+@Composable
+private fun PenWidths(
+    state: PdfAnnotationState,
+    target: Dp,
+    divider: Boolean,
+) {
+    if (state.tool != AnnotationTool.Pen) return
+    if (divider) ToolDivider(target)
+    for (width in PenWidth.entries) {
+        WidthButton(width, stringResource(width.label), state.penWidth == width, target) {
+            state.penWidth = width
         }
     }
 }

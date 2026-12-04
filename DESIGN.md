@@ -451,7 +451,8 @@ annotation panel, text dialog, save strip, unsaved-changes dialog), `pdf/PdfAnno
 engine calls), `pdf/PdfDocumentSave.kt` (unsaved state, Save, Save as copy, the closing question); engine
 `PdfAnnotating` and `PdfSavable` (engines/pdf). Tokens added: the annotation palette `annotYellow` `#FFD43B`,
 `annotGreen` `#51CF66`, `annotBlue` `#339AF0`, `annotRed` `#F03E3E`, `annotViolet` `#845EF7`, `annotBlack` `#212529`
-(the same in both themes: they are written into the document, not UI colours; never text).
+(the same in both themes: they are written into the document, not UI colours; never text); `annotToolCell` 48 (the
+phone tool strip's largest cell).
 
 - **Entry:** an "Annotate" button in the viewer bar (Lucide `pen-line`, after "x / n", `primarySoft` while on) turns
   annotation mode on and off (on a **phone** the file name keeps its room: "Annotate" is an entry of the more menu
@@ -463,10 +464,14 @@ engine calls), `pdf/PdfDocumentSave.kt` (unsaved state, Save, Save as copy, the 
   (`highlighter`), Underline, Strikeout, Pen (`pen-line`), Sticky note (`sticky-note`), Text box (`type`) — a vertical
   hairline, the six palette colours (a circle of `icon` + 6 with a `border2` line; the chosen one a `primary` ring of
   2; radio semantics, read out by colour name), with the pen also three widths (thin 1 pt, medium 2.5 pt, thick 5 pt,
-  a line of 1 / 2 / 4 dp). On a phone the colours and widths take a second row and both rows scroll sideways when
-  short of room; the panel button (`message-square-text`) and **Save**
-  (primary, `save`, disabled without unsaved changes) stay at the end. Under them one line (`small`, `text2`): the
-  tool's hint, or the last result with its sign (`circle-check` `pos` "Saved.", `circle-alert` `neg` for a failure,
+  a line of 1 / 2 / 4 dp), then the panel button (`message-square-text`) and **Save** (primary, `save`, disabled
+  without unsaved changes) at the end; the tools row scrolls sideways only if a narrow window runs short. On a
+  **phone** nothing is off screen and nothing scrolls: row 1 the seven tools, row 2 the six colours, the panel button
+  and Save as an icon (a `control` square of `primary`, `onPrimary` icon, read out "Save"), each row spread evenly
+  (space-evenly); row 3, only while the pen is chosen, its three widths from the start (may scroll). A cell is the
+  width over eight (the fuller row), at most `annotToolCell` 48 and never under `touchMin`, and is the touch target
+  (48 at 390 wide); the icon, circle and Save square inside keep their own size. Under them one line (`small`,
+  `text2`): the tool's hint, or the last result with its sign (`circle-check` `pos` "Saved.", `circle-alert` `neg` for a failure,
   `triangle-alert` `warn` for a locked file or no in-place save, with "Save a copy instead").
 - **Gestures:** Highlight / Underline / Strikeout mark the text selection of P4.5 (made as before: mouse drag, long
   press and drag) the moment it is finished, then clear it; a selection made before choosing the tool is marked when
