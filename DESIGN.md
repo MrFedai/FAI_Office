@@ -3,8 +3,8 @@
 Extends the shared design base `claude-ortak/tasarim/TEMEL.md` (kit v1.0, tokens 1.1.0). Only the differences and
 the office-specific parts are written here; everything else follows TEMEL. Where the two disagree, this file wins.
 Status: approved by the owner (P2.4, 2026-11-18). File screen patterns (section 6, "File screens", P3.8,
-2026-11-22): approved by the owner (2026-11-22). PDF viewer patterns (section 6, "PDF viewer", P4.4a): proposed,
-waiting for the owner's approval.
+2026-11-22): approved by the owner (2026-11-22). PDF viewer patterns (section 6, "PDF viewer", P4.4a, and "PDF viewer panels and
+dialogs", P4.4b): proposed, waiting for the owner's approval.
 
 ## 1. Identity
 
@@ -236,7 +236,7 @@ file or clearing the list has no undo toast yet (TEMEL 6); left as a follow-up.
 Code: `app/src/commonMain/kotlin/org/faioffice/app/screens/PdfViewerScreen.kt` (screen and bar),
 `PdfViewerStates.kt` (state card, password prompt), `shell/Menu.kt` (menu); state in `pdf/PdfViewerModel.kt` over
 the canvas of P4.3. Every value is a token; the panels (thumbnails, outline), go to page, document information,
-links and the desktop page keys follow in P4.4b.
+links and the desktop page keys are P4.4b (next section).
 
 - **Routing:** a PDF opens in the viewer from every entry point (recent files, the family lists, the picker, "Open
   with", share, the desktop command line / drag and drop / second launch); a list opens it at once, the others once
@@ -292,6 +292,58 @@ links and the desktop page keys follow in P4.4b.
 **Screens per layout:** the same structure on phone (390) and desktop (1920): bar over the full-width canvas or the
 state card; only paddings and control heights change with the layout.
 
+### PDF viewer panels and dialogs (P4.4b, proposed)
+
+Code: `screens/PdfViewerPanels.kt` (thumbnails, outline), `screens/PdfViewerDialogs.kt` (dialog frame, go to page,
+document information, link confirmation), `pdf/PdfViewerActions.kt` (link targets, page input, keys). Every value is
+a token; two sizes were added to `office.tokens.json`: `pdfThumb` 96 (thumbnail column) and `dialogNarrow` 440.
+
+- **Bar additions:** a panels button (Lucide `panel-left`, "Pages and contents") after back once the pages show,
+  `primarySoft` while a panel is open; "x / n" became a quiet button (hover `surface2`, focus ring, still read out as
+  "Page x of n") that opens Go to page. The more menu gains Document information (`file-text`) between Open in
+  another app and File information.
+- **Panel placement (decision):** on medium and wider layouts a **side panel** at the start, `sideNav` wide (232),
+  `surface`, a vertical hairline against the canvas; the canvas keeps the rest and the panel stays open while
+  reading. On a **phone** the panel is a **full page over the canvas** under the bar (not a bottom sheet): a grid of
+  thumbnails needs the height, and half a sheet shows two rows. Choosing a page there closes it. Back, Esc and ✕ close
+  the panel first (the navigator's back layers), then the viewer.
+- **Panel header:** two filter chips, Pages and Contents (radio semantics, `primarySoft` when chosen), ✕ at the end;
+  a hairline below.
+- **Thumbnails:** a grid of `pdfThumb` columns (two in the side panel, three on a phone), gap 8, padding 12. Each is the
+  page at its own aspect on `surface2` with a `border` line, the number under it (`numberSmall`, `text2`); the current
+  page has a `primary` line, `primarySoft` behind it and its number in `primaryInk`; hover `surface2`, focus ring,
+  read out as "Page n". The grid opens at the current page. **Memory:** a thumbnail is the page's placeholder (longer
+  side 192 px, about 0.1 MB) from the canvas's one tile cache; only the thumbnails on screen are asked for, after the
+  visible tiles. No second cache: the panel adds at most its visible placeholders to the 40 MB desktop budget.
+- **Outline:** every level in reading order, indented 12 a level (at most four), titles up to two lines (`button` at the
+  top level, `body` below, `text`), the page number at the end (`numberSmall`, `muted`), an `external-link` sign for a
+  web entry; rows at the control height, hover `surface2`. A page entry jumps; a web entry asks first (link
+  confirmation). **Empty:** `file-text` (`iconLarge`, `muted`), "No contents" (`cardTitle`) and "This PDF has no
+  bookmarks. Browse it from the Pages tab." (`small`, `text2`), centred.
+- **Dialog frame** (go to page, document information, link confirmation; TEMEL 5): a floating `surface` card,
+  `border2` line, shadow 8, radius `modal` 14. On a phone a **bottom sheet** (full width, top corners rounded, above
+  the keyboard and the navigation bar); elsewhere **centred**, up to `dialogNarrow` wide. Title `cardTitle` with ✕,
+  content, actions at the end (secondary then primary). A click beside it, ✕, Esc and back close it. No scrim: the
+  shadow and line set it apart (the kit has no scrim token); noted for the owner.
+- **Go to page:** label "Page number (1–n)" (`small`, `muted`), a number field (Mono, control height, `input`, `border2`,
+  `primary` focused) holding the current page; Go (primary, disabled while empty) or Enter checks it. Not a page:
+  the line turns `neg` and "! Enter a number from 1 to n." (`circle-alert` and words in `neg`) appears; typing
+  clears it. Opens from "x / n" and Ctrl+G.
+- **Document information:** label / value rows, label `small` `muted` in the `detailLabel` column (136), value
+  `body` `text` (numbers Mono): Title, Author (Unknown when the file has none), Pages, PDF version, Protection ("None"
+  or "Opened with a password"). Close (secondary).
+- **Link confirmation:** a tap on a link: an internal one jumps to its page at once; a web or mail address (`http`,
+  `https`, `mailto` only; `file:`, `javascript:` and app schemes are not opened) asks first: "Open this link?", "This
+  link leads outside FAI Office. The address opens in your browser or mail app." (`text2`), the whole address in Mono
+  on `surface2` (wraps), Cancel and Open link (primary, `external-link`). The platform's browser opens it; the app
+  makes no network call.
+- **Last page:** the library notes the page in view (after a quiet spell and when the viewer leaves); opening the file
+  again starts there. Not kept while "Remember recent files" is off.
+- **Desktop keys:** Page Down / Page Up scroll a screen (less one gap), Home / End (and Ctrl+Home / End) go to the
+  first / last page, Ctrl+G opens Go to page, the canvas keeps Ctrl + plus / minus / 0 / 1 / 2. **Ctrl+F does nothing
+  until search arrives in P4.5** (decision: the disabled search button cannot take the focus, so the key is taken and
+  left quiet rather than opening something else). Keys are off while a dialog is open.
+
 ## 7. Document view vs edit mode (touch)
 
 - Documents open in **view mode** (spec 10): full-width page, top bar with title, a small toolbar (search, zoom,
@@ -343,4 +395,6 @@ Recent Files list with Tab, Up / Down and Enter.
 PDF viewer shots (`PdfViewerShotTest`, P4.4a): `<theme>_<size>_pdf_<state>_<lang>.png` in both themes, `en` and
 `tr`, at 390x844 and 1920x950 over the sample library's long Turkish PDF name, engine scripted with the corpus's
 typed errors: `viewer` (148 pages), `viewer_read_only`, `loading`, `password`, `password_wrong`, `damaged`,
-`unsupported`, `missing`, `permission` (72 shots); `ci/ux-cekim.sh` runs them.
+`unsupported`, `missing`, `permission`; P4.4b adds `thumbnails`, `outline`, `outline_empty`, `goto`,
+`goto_invalid`, `doc_info`, `link` over a 148-page manual with a real-length Turkish outline (128 shots);
+`ci/ux-cekim.sh` runs them.

@@ -4,6 +4,7 @@
 package org.faioffice.app.pdf
 
 import androidx.compose.ui.input.key.Key
+import org.faioffice.core.text.lowercase
 import org.faioffice.engines.pdf.PdfLink
 import org.faioffice.engines.pdf.PdfOutlineItem
 
@@ -33,6 +34,9 @@ sealed interface LinkTarget {
  */
 private val externalSchemes = setOf("http", "https", "mailto")
 
+/** URI schemes are ASCII: folded the English way, never the Turkish dotless i. */
+private const val SCHEME_LANGUAGE = "en"
+
 /**
  * Where [pageIndex] / [uri] lead in a document of [pageCount] pages: an internal page first, then a web or mail
  * address; null for a page outside the document, a scheme the viewer does not open, or no target.
@@ -44,7 +48,7 @@ fun linkTarget(
 ): LinkTarget? {
     if (pageIndex != null) return if (pageIndex in 0 until pageCount) LinkTarget.Page(pageIndex) else null
     val address = uri?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    val scheme = address.substringBefore(':', missingDelimiterValue = "").lowercase()
+    val scheme = address.substringBefore(':', missingDelimiterValue = "").lowercase(SCHEME_LANGUAGE)
     return if (scheme in externalSchemes) LinkTarget.External(address) else null
 }
 
