@@ -19,6 +19,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
@@ -97,15 +98,18 @@ fun rememberPdfViewerState(
  * The PDF viewer canvas (PHASE4_PLAN P4.3): pages in one continuous vertical scroll, zoom by pinch, double tap,
  * Ctrl + wheel and Ctrl + plus / minus, fit page (Ctrl + 0), 100 % (Ctrl + 1) and fit width (Ctrl + 2). Pages are
  * drawn from the tile cache of [state] over low-resolution placeholders; rendering happens off the main thread
- * ([PdfViewerState]). The viewer screen around it (bars, panels, states) is P4.4.
+ * ([PdfViewerState]). The viewer screen around it (bars, panels, states) is P4.4; a single tap goes to [onTap]
+ * (viewport pixels: the screen's links).
  */
 @Composable
 fun PdfCanvas(
     state: PdfViewerState,
     modifier: Modifier = Modifier,
+    onTap: ((Offset) -> Unit)? = null,
 ) {
     val colors = FaiTheme.colors
     val scope = rememberCoroutineScope()
+    val tap = rememberUpdatedState(onTap)
     LaunchedEffect(state) { state.run() }
     val vertical = rememberScrollableState { delta -> state.scrollBy(0f, delta).y }
     val horizontal = rememberScrollableState { delta -> state.scrollBy(delta, 0f).x }
@@ -115,7 +119,12 @@ fun PdfCanvas(
             .onSizeChanged { state.setViewport(it.width.toFloat(), it.height.toFloat()) }
             .pointerInput(state) { ctrlWheelZoom(state) }
             .pointerInput(state) { pinchZoom(state) }
-            .pointerInput(state) { detectTapGestures(onDoubleTap = { scope.launch { state.toggleZoom(it) } }) }
+            .pointerInput(state) {
+                detectTapGestures(
+                    onTap = { tap.value?.invoke(it) },
+                    onDoubleTap = { scope.launch { state.toggleZoom(it) } },
+                )
+            }
             .scrollable(vertical, Orientation.Vertical, reverseDirection = true)
             .scrollable(horizontal, Orientation.Horizontal, reverseDirection = true)
             .onKeyEvent { zoomKey(state, it) }

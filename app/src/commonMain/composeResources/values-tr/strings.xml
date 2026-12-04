@@ -170,4 +170,25 @@
     <string name="viewer_security_title">Şifreleme desteklenmiyor</string>
     <string name="viewer_security_body">Bu PDF, FAI Office'in okuyamadığı bir şifreleme kullanıyor. Başka bir uygulamada açın.</string>
     <string name="viewer_read_only">Salt okunur: bu PDF'in XFA formu burada doldurulamaz.</string>
+    <string name="viewer_panels">Sayfalar ve içindekiler</string>
+    <string name="viewer_thumbnails">Sayfalar</string>
+    <string name="viewer_outline">İçindekiler</string>
+    <string name="viewer_outline_empty_title">İçindekiler yok</string>
+    <string name="viewer_outline_empty_body">Bu PDF'te yer imi yok. Sayfalar sekmesinden gezinin.</string>
+    <string name="viewer_thumb_label">Sayfa %1$s</string>
+    <string name="viewer_goto_title">Sayfaya git</string>
+    <string name="viewer_goto_label">Sayfa numarası (1–%1$s)</string>
+    <string name="viewer_goto_invalid">1 ile %1$s arasında bir sayı girin.</string>
+    <string name="viewer_goto_action">Git</string>
+    <string name="viewer_doc_info">Belge bilgisi</string>
+    <string name="viewer_doc_title">Başlık</string>
+    <string name="viewer_doc_author">Yazar</string>
+    <string name="viewer_doc_pages">Sayfa sayısı</string>
+    <string name="viewer_doc_version">PDF sürümü</string>
+    <string name="viewer_doc_protection">Koruma</string>
+    <string name="viewer_doc_none">Yok</string>
+    <string name="viewer_doc_password">Parolayla açıldı</string>
+    <string name="viewer_link_title">Bağlantı açılsın mı?</string>
+    <string name="viewer_link_body">Bu bağlantı FAI Office dışına çıkıyor. Adres tarayıcınızda ya da e-posta uygulamanızda açılır.</string>
+    <string name="viewer_link_open">Bağlantıyı aç</string>
 </resources>

@@ -4,6 +4,7 @@
 package org.faioffice.app.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,20 +12,27 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -33,28 +41,56 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 import org.faioffice.app.files.FilesModel
+import org.faioffice.app.pdf.LinkTarget
+import org.faioffice.app.pdf.OutlineRow
 import org.faioffice.app.pdf.PdfCanvas
 import org.faioffice.app.pdf.PdfViewStatus
 import org.faioffice.app.pdf.PdfViewerModel
 import org.faioffice.app.pdf.PdfViewerPosition
 import org.faioffice.app.pdf.PdfViewerState
+import org.faioffice.app.pdf.ViewerKey
+import org.faioffice.app.pdf.at
+import org.faioffice.app.pdf.flatten
 import org.faioffice.app.pdf.rememberPdfViewerState
+import org.faioffice.app.pdf.target
+import org.faioffice.app.pdf.viewerKeyFor
 import org.faioffice.app.resources.Res
 import org.faioffice.app.resources.action_back
 import org.faioffice.app.resources.action_close
 import org.faioffice.app.resources.action_open_other_app
 import org.faioffice.app.resources.info_title
 import org.faioffice.app.resources.info_unknown
+import org.faioffice.app.resources.viewer_doc_info
 import org.faioffice.app.resources.viewer_more
 import org.faioffice.app.resources.viewer_page
 import org.faioffice.app.resources.viewer_page_label
+import org.faioffice.app.resources.viewer_panels
 import org.faioffice.app.resources.viewer_read_only
 import org.faioffice.app.resources.viewer_search_soon
+import org.faioffice.app.shell.BackLayer
 import org.faioffice.app.shell.FaiIcon
 import org.faioffice.app.shell.FaiIcons
 import org.faioffice.app.shell.FileView
@@ -64,17 +100,26 @@ import org.faioffice.app.shell.MenuButton
 import org.faioffice.app.shell.MenuItem
 import org.faioffice.app.shell.ShellLayout
 import org.faioffice.app.shell.ShellNavigator
+import org.faioffice.app.shell.VerticalHairline
+import org.faioffice.app.shell.activateOnKeys
+import org.faioffice.app.shell.focusRing
+import org.faioffice.app.shell.rememberInteraction
+import org.faioffice.app.theme.FaiRadius
 import org.faioffice.app.theme.FaiSize
 import org.faioffice.app.theme.FaiSpace
 import org.faioffice.app.theme.FaiTheme
 import org.faioffice.core.files.FileRef
 import org.faioffice.core.formats.FileFormat
 import org.faioffice.engines.pdf.PdfFormType
+import org.faioffice.engines.pdf.getOrNull
 import org.jetbrains.compose.resources.stringResource
 import kotlin.coroutines.CoroutineContext
 
 /** Where the viewer renders its tiles: the engine's own thread plus this context (tests: the scene's thread). */
 val LocalPdfRenderContext = staticCompositionLocalOf<CoroutineContext> { Dispatchers.Default }
+
+/** Quiet time on a page before it is noted as the file's last page in the library. */
+private const val LAST_PAGE_DELAY_MS = 800L
 
 /** What the viewer screen works with: the file, its model, the shell and the layout. */
 internal class ViewerScope(
@@ -92,13 +137,27 @@ internal class ViewerScope(
     }
 }
 
+/** The open panel and dialog of the viewer and what they do (P4.4b). */
+private class ViewerUi(
+    val panel: MutableState<String?>,
+    val dialog: MutableState<ViewerDialog?>,
+) {
+    var current: ViewerPanel?
+        get() = panel.value?.let { name -> ViewerPanel.entries.firstOrNull { it.name == name } }
+        set(value) {
+            panel.value = value?.name
+        }
+}
+
 /**
- * The PDF viewer screen (PHASE4_PLAN P4.4, DESIGN.md section 6 "PDF viewer"): the viewer bar (back, file name,
- * "page x / n", search, more menu) over the canvas of P4.3, or the state that stops the pages (opening, password
- * prompt, damaged, unsupported, missing, access lost, unreadable). It takes the whole window: no navigation beside
- * it, the document is the hero. The document stays open in [FilesModel.pdfViewer] while the file is open, so the
- * information page and back keep it; the page, offset, fit and zoom are saved ([rememberSaveable]) and come back
- * after Android process death, when the file is opened again from its reference.
+ * The PDF viewer screen (PHASE4_PLAN P4.4, DESIGN.md section 6 "PDF viewer"): the viewer bar (back, panels, file
+ * name, "page x / n" that opens Go to page, search, more menu) over the canvas of P4.3, or the state that stops the
+ * pages (opening, password prompt, damaged, unsupported, missing, access lost, unreadable). It takes the whole window:
+ * no navigation beside it, the document is the hero. P4.4b adds the thumbnail / outline panel (beside the canvas, over
+ * it on a phone), Go to page, document information, links (internal ones jump, external ones ask first), the last
+ * page kept in the library and the desktop page keys. The document stays open in [FilesModel.pdfViewer] while the
+ * file is open, so the information page and back keep it; the page, offset, fit and zoom are saved
+ * ([rememberSaveable]) and come back after Android process death, when the file is opened again from its reference.
  */
 @Composable
 fun PdfViewerScreen(
@@ -118,64 +177,213 @@ fun PdfViewerScreen(
         LaunchedEffect(Unit) { navigator.replaceView(FileView.Info) }
     }
     val position = rememberSaveable(ref, stateSaver = PdfViewerPosition.Saver) { mutableStateOf(PdfViewerPosition()) }
+    val resumed = rememberSaveable(ref) { mutableStateOf(false) }
+    val ui = ViewerUi(rememberSaveable(ref) { mutableStateOf(null) }, remember(ref) { mutableStateOf(null) })
     val name = files.nameOf(ref) ?: stringResource(Res.string.info_unknown)
     val view = ViewerScope(ref, files, navigator, layout, model, name)
     val ready = status as? PdfViewStatus.Ready
     val renderContext = LocalPdfRenderContext.current
     val canvas = ready?.let { rememberPdfViewerState(it.document, it.pageSizes, renderContext = renderContext) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(canvas) { focus.requestFocus() }
-    Column(modifier.fillMaxSize().background(FaiTheme.colors.bg)) {
-        ViewerBar(view, status, canvas)
-        if (ready?.formType == PdfFormType.XfaWithFallback) ReadOnlyNotice(layout)
-        // The shell already keeps the content inside the horizontal safe area; the bottom inset stays under the page.
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (canvas != null) {
-                KeepPosition(canvas, position)
-                // The canvas takes the focus: zoom keys work at once, back keys reach the shell.
-                PdfCanvas(canvas, Modifier.fillMaxSize().focusRequester(focus))
-            } else {
-                // A region, not a control: it holds the focus so the back keys work before the first Tab.
-                Box(Modifier.fillMaxSize().focusRequester(focus).focusable()) { ViewerStateCard(view, status) }
+    val dialog = ui.dialog.value
+    // Panels belong to the pages: none over a state card.
+    val panel = ui.current?.takeIf { canvas != null }
+    // The canvas takes the focus again once a dialog closes (page keys and zoom keys work at once).
+    LaunchedEffect(canvas, dialog == null) { if (dialog == null) focus.requestFocus() }
+    val phone = layout == ShellLayout.Phone
+    val outline = ready?.let { rememberOutline(it) }
+    val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    val goTo: (Int) -> Unit = { page ->
+        canvas?.scrollToPage(page)
+        if (phone) ui.current = null
+        ui.dialog.value = null
+    }
+    val follow: (LinkTarget?) -> Unit = { target ->
+        when (target) {
+            is LinkTarget.Page -> goTo(target.index)
+            is LinkTarget.External -> ui.dialog.value = ViewerDialog.ExternalLink(target.uri)
+            null -> Unit
+        }
+    }
+    val onTap: (Offset) -> Unit = { point ->
+        val hit = canvas?.pagePointAt(point)
+        if (canvas != null && hit != null) {
+            scope.launch {
+                val links = canvas.document.links(hit.page).getOrNull() ?: return@launch
+                follow(links.at(hit)?.target(canvas.pageCount))
+            }
+        }
+    }
+    Box(modifier.fillMaxSize().background(FaiTheme.colors.bg)) {
+        Column(
+            Modifier.fillMaxSize().onKeyEvent { event ->
+                canvas != null && dialog == null && viewerKey(event, canvas, ui)
+            },
+        ) {
+            ViewerBar(view, status, canvas, ui)
+            if (ready?.formType == PdfFormType.XfaWithFallback) ReadOnlyNotice(layout)
+            // The shell already keeps the content inside the horizontal safe area; the bottom inset stays under the page.
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                if (canvas != null && panel != null && !phone) {
+                    PanelOf(view, canvas, panel, outline, ui, goTo, follow, Modifier.width(FaiSize.sideNav).fillMaxHeight())
+                    VerticalHairline()
+                }
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    if (canvas != null) {
+                        KeepPosition(view, canvas, position, resumed)
+                        // The canvas takes the focus: zoom keys work at once, back keys reach the shell.
+                        PdfCanvas(canvas, Modifier.fillMaxSize().focusRequester(focus), onTap)
+                        if (panel != null && phone) {
+                            PanelOf(view, canvas, panel, outline, ui, goTo, follow, Modifier.fillMaxSize())
+                        }
+                    } else {
+                        // A region, not a control: it holds the focus so the back keys work before the first Tab.
+                        Box(Modifier.fillMaxSize().focusRequester(focus).focusable()) { ViewerStateCard(view, status) }
+                    }
+                }
+            }
+        }
+        if (panel != null) BackLayer(navigator) { ui.current = null }
+        if (dialog != null && canvas != null && ready != null) {
+            BackLayer(navigator) { ui.dialog.value = null }
+            val close = { ui.dialog.value = null }
+            when (dialog) {
+                ViewerDialog.GoToPage -> {
+                    GoToPageDialog(layout, canvas.currentPage, canvas.pageCount, goTo, close)
+                }
+
+                ViewerDialog.DocumentInfo -> {
+                    DocumentInfoDialog(layout, ready, close)
+                }
+
+                is ViewerDialog.ExternalLink -> {
+                    ExternalLinkDialog(layout, dialog.uri, {
+                        ui.dialog.value = null
+                        // The platform opens it (browser, mail app); the app itself makes no network call.
+                        runCatching { uriHandler.openUri(dialog.uri) }
+                    }, close)
+                }
             }
         }
     }
 }
 
-/** Starts the canvas where [saved] says and keeps [saved] in step with the reader. */
+@Composable
+private fun PanelOf(
+    view: ViewerScope,
+    canvas: PdfViewerState,
+    panel: ViewerPanel,
+    outline: List<OutlineRow>?,
+    ui: ViewerUi,
+    goTo: (Int) -> Unit,
+    follow: (LinkTarget?) -> Unit,
+    modifier: Modifier,
+) {
+    ViewerPanelContent(
+        view,
+        canvas,
+        panel,
+        outline,
+        select = { ui.current = it },
+        close = { ui.current = null },
+        goTo = goTo,
+        follow = { row -> follow(row.item.target(canvas.pageCount)) },
+        modifier = modifier,
+    )
+}
+
+/** The outline of [ready]'s document, flattened; null while it loads, empty when it has none or cannot be read. */
+@Composable
+private fun rememberOutline(ready: PdfViewStatus.Ready): List<OutlineRow>? {
+    val outline by produceState<List<OutlineRow>?>(null, ready.document) {
+        value = ready.document.outline().getOrNull()?.flatten() ?: emptyList()
+    }
+    return outline
+}
+
+/** The viewer's own keys ([viewerKeyFor]); the canvas's zoom keys and the shell's back keys pass through. */
+private fun viewerKey(
+    event: KeyEvent,
+    canvas: PdfViewerState,
+    ui: ViewerUi,
+): Boolean {
+    if (event.type != KeyEventType.KeyDown) return false
+    val ctrl = event.isCtrlPressed || event.isMetaPressed
+    when (viewerKeyFor(event.key, ctrl, event.isAltPressed, event.isShiftPressed) ?: return false) {
+        ViewerKey.PageDown -> canvas.scrollByScreens(1)
+        ViewerKey.PageUp -> canvas.scrollByScreens(-1)
+        ViewerKey.FirstPage -> canvas.scrollToPage(0)
+        ViewerKey.LastPage -> canvas.scrollToPage(canvas.pageCount - 1)
+        ViewerKey.GoToPage -> ui.dialog.value = ViewerDialog.GoToPage
+        // Search arrives in P4.5: the key is taken so it does nothing else meanwhile.
+        ViewerKey.Search -> Unit
+    }
+    return true
+}
+
+/**
+ * Starts the canvas where [saved] says and keeps [saved] in step with the reader. A file opened afresh (nothing saved
+ * yet, [resumed] false) starts at the last page the library noted; the page in view is noted again after a quiet
+ * spell and when the viewer leaves.
+ */
+@OptIn(FlowPreview::class)
 @Composable
 private fun KeepPosition(
+    view: ViewerScope,
     canvas: PdfViewerState,
     saved: MutableState<PdfViewerPosition>,
+    resumed: MutableState<Boolean>,
 ) {
     LaunchedEffect(canvas) {
+        if (!resumed.value) {
+            resumed.value = true
+            val last = view.files.lastPage(view.ref)
+            if (last != null && saved.value == PdfViewerPosition()) saved.value = PdfViewerPosition(page = last)
+        }
         canvas.startAt(saved.value)
         // Before the first layout the canvas reports its default; the start position waits for that layout.
         snapshotFlow { if (canvas.viewportWidth > 0f) canvas.position else null }
             .collect { position -> if (position != null) saved.value = position }
     }
+    LaunchedEffect(canvas) {
+        snapshotFlow { if (canvas.viewportWidth > 0f && resumed.value) canvas.currentPage else null }
+            .filterNotNull()
+            .distinctUntilChanged()
+            .debounce(LAST_PAGE_DELAY_MS)
+            .collect { page -> view.files.saveLastPage(view.ref, page) }
+    }
+    DisposableEffect(canvas) {
+        onDispose { if (canvas.viewportWidth > 0f) view.files.saveLastPage(view.ref, canvas.currentPage) }
+    }
 }
 
 /**
  * Viewer bar (DESIGN.md section 6, viewer chrome): `surface`, top bar height plus the status bar inset, a hairline
- * below. Back, the file name (`pageTitle`, one line, ellipsis), "x / n" (`number`, Mono, `text2`; read out as "Page x
- * of n") once the pages show, search (disabled until P4.5) and the more menu (Open in another app, File information).
+ * below. Back, panels (once the pages show), the file name (`pageTitle`, one line, ellipsis), "x / n" (`number`,
+ * Mono, `text2`; read out as "Page x of n"; opens Go to page), search (disabled until P4.5) and the more menu (Open
+ * in another app, Document information, File information).
  */
 @Composable
 private fun ViewerBar(
     view: ViewerScope,
     status: PdfViewStatus,
     canvas: PdfViewerState?,
+    ui: ViewerUi,
 ) {
     val colors = FaiTheme.colors
     val target = view.layout.controlHeight
     val phone = view.layout == ShellLayout.Phone
     val readable = status !is PdfViewStatus.Missing && status !is PdfViewStatus.PermissionLost
     val openOther = stringResource(Res.string.action_open_other_app)
+    val docInfo = stringResource(Res.string.viewer_doc_info)
     val info = stringResource(Res.string.info_title)
     val menu =
         buildList {
             if (view.canOpenOther && readable) add(MenuItem(openOther, FaiIcons.externalLink) { view.openOther() })
+            if (status is PdfViewStatus.Ready) {
+                add(MenuItem(docInfo, FaiIcons.fileText) { ui.dialog.value = ViewerDialog.DocumentInfo })
+            }
             add(MenuItem(info, FaiIcons.info) { view.navigator.showInfo() })
         }
     Column(Modifier.fillMaxWidth().background(colors.surface)) {
@@ -189,6 +397,12 @@ private fun ViewerBar(
             horizontalArrangement = Arrangement.spacedBy(FaiSpace.s4),
         ) {
             IconButton(FaiIcons.arrowLeft, stringResource(Res.string.action_back), target) { view.navigator.back() }
+            if (canvas != null) {
+                val open = ui.current != null
+                IconButton(FaiIcons.panelLeft, stringResource(Res.string.viewer_panels), target, selected = open) {
+                    ui.current = if (open) null else ViewerPanel.Thumbnails
+                }
+            }
             BasicText(
                 view.name,
                 style = FaiTheme.type.pageTitle.copy(color = colors.text),
@@ -196,7 +410,11 @@ private fun ViewerBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(start = FaiSpace.s4),
             )
-            if (canvas != null) PageIndicator(canvas.currentPage + 1, canvas.pageCount)
+            if (canvas != null) {
+                PageIndicator(canvas.currentPage + 1, canvas.pageCount, target) {
+                    ui.dialog.value = ViewerDialog.GoToPage
+                }
+            }
             IconButton(FaiIcons.search, stringResource(Res.string.viewer_search_soon), target, enabled = false) {}
             MenuButton(FaiIcons.ellipsisVertical, stringResource(Res.string.viewer_more), target, menu)
         }
@@ -204,19 +422,35 @@ private fun ViewerBar(
     }
 }
 
-/** "x / n" in Mono, read out as "Page x of n". */
+/** "x / n" in Mono, read out as "Page x of n"; a button that opens Go to page. */
 @Composable
 private fun PageIndicator(
     page: Int,
     count: Int,
+    height: Dp,
+    onClick: () -> Unit,
 ) {
     val label = stringResource(Res.string.viewer_page_label, page.toString(), count.toString())
-    BasicText(
-        stringResource(Res.string.viewer_page, page.toString(), count.toString()),
-        style = FaiTheme.type.number.copy(color = FaiTheme.colors.text2),
-        maxLines = 1,
-        modifier = Modifier.padding(horizontal = FaiSpace.s8).semantics { contentDescription = label },
-    )
+    val interaction = rememberInteraction()
+    val shape = RoundedCornerShape(FaiRadius.control)
+    val colors = FaiTheme.colors
+    Box(
+        Modifier
+            .heightIn(min = height)
+            .focusRing(interaction, shape)
+            .background(if (interaction.hovered) colors.surface2 else colors.surface, shape)
+            .activateOnKeys(onClick)
+            .clickable(interaction.source, null, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label }
+            .padding(horizontal = FaiSpace.s8),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicText(
+            stringResource(Res.string.viewer_page, page.toString(), count.toString()),
+            style = FaiTheme.type.number.copy(color = colors.text2),
+            maxLines = 1,
+        )
+    }
 }
 
 /**

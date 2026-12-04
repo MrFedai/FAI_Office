@@ -13,6 +13,7 @@ import org.faioffice.core.files.FileError
 import org.faioffice.engines.pdf.PdfDocument
 import org.faioffice.engines.pdf.PdfError
 import org.faioffice.engines.pdf.PdfFormType
+import org.faioffice.engines.pdf.PdfMetadata
 import org.faioffice.engines.pdf.PdfPageSize
 import org.faioffice.engines.pdf.PdfResult
 import org.faioffice.engines.pdf.getOrNull
@@ -28,11 +29,17 @@ sealed interface PdfViewStatus {
         val checking: Boolean = false,
     ) : PdfViewStatus
 
-    /** Open: [pageSizes] of every page, [formType] for the read-only notice of an XFA form with page fallback. */
+    /**
+     * Open: [pageSizes] of every page, [formType] for the read-only notice of an XFA form with page fallback,
+     * [metadata] for the document information (null when the engine could not read it), [passwordProtected] when it
+     * opened with a password.
+     */
     data class Ready(
         val document: PdfDocument,
         val pageSizes: List<PdfPageSize>,
         val formType: PdfFormType,
+        val metadata: PdfMetadata? = null,
+        val passwordProtected: Boolean = false,
     ) : PdfViewStatus
 
     /** Not a PDF, damaged beyond repair or without pages. */
@@ -185,20 +192,23 @@ class PdfViewerModel(
                     return
                 }
                 document = opened
-                status = ready(opened)
+                status = ready(opened, password != null)
             }
         }
     }
 
-    private suspend fun ready(opened: PdfDocument): PdfViewStatus {
+    private suspend fun ready(
+        opened: PdfDocument,
+        withPassword: Boolean,
+    ): PdfViewStatus {
         val sizes = opened.pageSizes()
         if (sizes == null) {
             document = null
             opened.close()
             return PdfViewStatus.Damaged
         }
-        val form = opened.metadata().getOrNull()?.formType ?: PdfFormType.None
-        return PdfViewStatus.Ready(opened, sizes, form)
+        val metadata = opened.metadata().getOrNull()
+        return PdfViewStatus.Ready(opened, sizes, metadata?.formType ?: PdfFormType.None, metadata, withPassword)
     }
 
     /** Closes the document (the screen left); later loads do nothing. */

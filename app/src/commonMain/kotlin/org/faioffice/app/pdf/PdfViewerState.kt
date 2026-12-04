@@ -261,6 +261,15 @@ class PdfViewerState(
         clamp()
     }
 
+    /**
+     * The thumbnail of [page]: its placeholder from the one tile cache, null until rendered (ask for it through
+     * [thumbnailPages]). Reading it follows new tiles, so a thumbnail shows once its render lands.
+     */
+    fun thumbnail(page: Int): ImageBitmap? {
+        tileVersion
+        return cache[TileKey.placeholder(page)]
+    }
+
     /** Page Down / Page Up: one viewport height less one gap ([pages] negative goes up). */
     fun scrollByScreens(pages: Int) {
         scrollBy(0f, pages * max(viewportHeight - layout.gapPx, 1f))

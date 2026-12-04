@@ -170,4 +170,25 @@
     <string name="viewer_security_title">Encryption not supported</string>
     <string name="viewer_security_body">This PDF uses an encryption FAI Office cannot read. Open it in another app.</string>
     <string name="viewer_read_only">Read-only: the XFA form of this PDF cannot be filled in here.</string>
+    <string name="viewer_panels">Pages and contents</string>
+    <string name="viewer_thumbnails">Pages</string>
+    <string name="viewer_outline">Contents</string>
+    <string name="viewer_outline_empty_title">No contents</string>
+    <string name="viewer_outline_empty_body">This PDF has no bookmarks. Browse it from the Pages tab.</string>
+    <string name="viewer_thumb_label">Page %1$s</string>
+    <string name="viewer_goto_title">Go to page</string>
+    <string name="viewer_goto_label">Page number (1–%1$s)</string>
+    <string name="viewer_goto_invalid">Enter a number from 1 to %1$s.</string>
+    <string name="viewer_goto_action">Go</string>
+    <string name="viewer_doc_info">Document information</string>
+    <string name="viewer_doc_title">Title</string>
+    <string name="viewer_doc_author">Author</string>
+    <string name="viewer_doc_pages">Pages</string>
+    <string name="viewer_doc_version">PDF version</string>
+    <string name="viewer_doc_protection">Protection</string>
+    <string name="viewer_doc_none">None</string>
+    <string name="viewer_doc_password">Opened with a password</string>
+    <string name="viewer_link_title">Open this link?</string>
+    <string name="viewer_link_body">This link leads outside FAI Office. The address opens in your browser or mail app.</string>
+    <string name="viewer_link_open">Open link</string>
 </resources>
