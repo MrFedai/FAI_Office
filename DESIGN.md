@@ -408,11 +408,11 @@ inserting files); engine `PdfEditor.compose` (engines/pdf). One token added: `pd
   system save dialog; Android: SAF create document, one per file). The open file never changes; saving over it waits
   for the save flow of P4.6.
 - **Bar** (as the viewer bar: `surface`, 52 + status inset, hairline): back, "Edit pages" (`pageTitle`) and "n pages"
-  / "k of n selected" (`number`, `text2`), then undo (`undo-2`), rotate left (`rotate-ccw`; on a phone in the menu),
-  rotate right (`rotate-cw`), delete (`trash-2`), more (`ellipsis-vertical`: Select all / Clear selection, Insert
-  pages from PDFs… `file-plus`, Extract selected pages… `file-down`, Split into new PDFs… `scissors`). Buttons with
-  nothing to act on are disabled (45 %), never hidden; delete is disabled when every page is selected (a PDF keeps one
-  page).
+  / "k of n selected" (`number`, `text2`), then undo (`undo-2`), rotate left (`rotate-ccw`), rotate right
+  (`rotate-cw`; on a phone both turns are in the menu), delete (`trash-2`), more (`ellipsis-vertical`: Select all /
+  Clear selection, Insert pages from PDFs… `file-plus`, Extract selected pages… `file-down`, Split into new PDFs…
+  `scissors`). Buttons with nothing to act on are disabled (45 %), never hidden; delete is disabled when every page is
+  selected (a PDF keeps one page).
 - **Strip** under the bar (`surface`, hairline): the hint (`small`, `text2`: touch "Tap pages to select them. Touch
   and hold a page, then drag it to move it.", desktop the keys), or the last result with its sign (`circle-check` in
   `pos` "Saved: name", `circle-alert` in `neg` for a failed write or files that did not open, `warn` where the

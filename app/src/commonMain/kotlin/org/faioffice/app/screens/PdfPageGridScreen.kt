@@ -292,6 +292,7 @@ private fun GridBar(
     val selected = edits.selection.size
     val idle = !model.busy
     val rotateLeft = stringResource(Res.string.grid_rotate_left)
+    val rotateRight = stringResource(Res.string.grid_rotate_right)
     val selectAll = stringResource(Res.string.grid_select_all)
     val selectNone = stringResource(Res.string.grid_select_none)
     val insert = stringResource(Res.string.grid_insert)
@@ -301,7 +302,10 @@ private fun GridBar(
         buildList {
             if (selected < edits.pages.size) add(MenuItem(selectAll, FaiIcons.squareCheck) { edits.selectAll() })
             if (selected > 0) add(MenuItem(selectNone, FaiIcons.x) { edits.clearSelection() })
-            if (phone && selected > 0) add(MenuItem(rotateLeft, FaiIcons.rotateCcw) { edits.rotateSelected(-1) })
+            if (phone && selected > 0) {
+                add(MenuItem(rotateLeft, FaiIcons.rotateCcw) { edits.rotateSelected(-1) })
+                add(MenuItem(rotateRight, FaiIcons.rotateCw) { edits.rotateSelected(1) })
+            }
             if (model.canSave && idle) {
                 add(MenuItem(insert, FaiIcons.filePlus) { scope.launch { model.pickInserts(texts.pickTitle) } })
                 if (selected > 0) {
@@ -368,11 +372,10 @@ private fun GridBar(
             IconButton(FaiIcons.undo, stringResource(Res.string.grid_undo), target, enabled = edits.canUndo && idle) {
                 edits.undo()
             }
+            // A phone keeps both turns in the menu: the title "Edit pages" needs the room (TR is longer).
             if (!phone) {
                 IconButton(FaiIcons.rotateCcw, rotateLeft, target, enabled = some) { edits.rotateSelected(-1) }
-            }
-            IconButton(FaiIcons.rotateCw, stringResource(Res.string.grid_rotate_right), target, enabled = some) {
-                edits.rotateSelected(1)
+                IconButton(FaiIcons.rotateCw, rotateRight, target, enabled = some) { edits.rotateSelected(1) }
             }
             val delete = stringResource(Res.string.grid_delete)
             IconButton(FaiIcons.trash, delete, target, enabled = edits.canDelete && idle) { edits.deleteSelected() }
