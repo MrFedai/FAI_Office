@@ -1,0 +1,163 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [128 /Gbreve /gbreve /Idotaccent /dotlessi /Scedilla /scedilla] >> >>
+endobj
+2 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Length 43 /Type /XObject /Subtype /Form /BBox [0 0 16 16] >>
+stream
+1 g 0 0 16 16 re f 0.4 G 0.5 0.5 15 15 re S
+endstream
+endobj
+7 0 obj
+<< /Length 60 /Type /XObject /Subtype /Form /BBox [0 0 16 16] >>
+stream
+1 g 0 0 16 16 re f 0.4 G 0.5 0.5 15 15 re S 0 g 4 4 8 8 re f
+endstream
+endobj
+8 0 obj
+<< /Length 43 /Type /XObject /Subtype /Form /BBox [0 0 14 14] >>
+stream
+1 g 0 0 14 14 re f 0.4 G 0.5 0.5 13 13 re S
+endstream
+endobj
+9 0 obj
+<< /Length 60 /Type /XObject /Subtype /Form /BBox [0 0 14 14] >>
+stream
+1 g 0 0 14 14 re f 0.4 G 0.5 0.5 13 13 re S 0 g 4 4 6 6 re f
+endstream
+endobj
+10 0 obj
+<< /Type /Annot /Subtype /Widget /P 4 0 R /F 4 /FT /Tx /T (name) /TU (Full name) /Ff 2 /Rect [200 740 450 760] /DA (/Helv 11 Tf 0 g) /MK << /BC [0.4 0.4 0.4] /BG [1 1 1] >> >>
+endobj
+11 0 obj
+<< /Type /Annot /Subtype /Widget /P 4 0 R /F 4 /FT /Tx /T (code) /MaxLen 5 /Rect [200 710 300 730] /DA (/Helv 11 Tf 0 g) /MK << /BC [0.4 0.4 0.4] /BG [1 1 1] >> >>
+endobj
+12 0 obj
+<< /Type /Annot /Subtype /Widget /P 4 0 R /F 4 /FT /Tx /T (notes) /Ff 4096 /Rect [200 630 450 700] /DA (/Helv 11 Tf 0 g) /MK << /BC [0.4 0.4 0.4] /BG [1 1 1] >> >>
+endobj
+13 0 obj
+<< /Type /Annot /Subtype /Widget /P 4 0 R /F 4 /FT /Btn /T (agree) /V /Off /AS /Off /Rect [200 598 216 614] /AP << /N << /Yes 7 0 R /Off 6 0 R >> >> >>
+endobj
+15 0 obj
+<< /Type /Annot /Subtype /Widget /P 4 0 R /F 4 /Parent 14 0 R /AS /Off /Rect [200 570 214 584] /AP << /N << /S 9 0 R /Off 8 0 R >> >> >>
+endobj
+16 0 obj
+<< /Type /Annot /Subtype /Widget /P 4 0 R /F 4 /Parent 14 0 R /AS /M /Rect [260 570 274 584] /AP << /N << /M 9 0 R /Off 8 0 R >> >> >>
+endobj
+17 0 obj
+<< /Type /Annot /Subtype /Widget /P 4 0 R /F 4 /Parent 14 0 R /AS /Off /Rect [320 570 334 584] /AP << /N << /L 9 0 R /Off 8 0 R >> >> >>
+endobj
+14 0 obj
+<< /FT /Btn /T (size) /Ff 49152 /V /M /DV /M /Kids [15 0 R 16 0 R 17 0 R] >>
+endobj
+18 0 obj
+<< /Type /Annot /Subtype /Widget /P 4 0 R /F 4 /FT /Ch /T (city) /Ff 131072 /Opt [(Ankara) (Istanbul) (Izmir)] /V (Ankara) /DV (Ankara) /Rect [200 530 350 550] /DA (/Helv 11 Tf 0 g) /MK << /BC [0.4 0.4 0.4] /BG [1 1 1] >> >>
+endobj
+19 0 obj
+<< /Type /Annot /Subtype /Widget /P 4 0 R /F 4 /FT /Ch /T (langs) /Ff 2097152 /Opt [(English) (German) (French) (Turkish)] /Rect [200 440 350 520] /DA (/Helv 11 Tf 0 g) /MK << /BC [0.4 0.4 0.4] /BG [1 1 1] >> >>
+endobj
+20 0 obj
+<< /Type /Annot /Subtype /Widget /P 4 0 R /F 4 /FT /Tx /T (ref) /Ff 1 /V (FAI-001) /Rect [200 410 350 430] /DA (/Helv 11 Tf 0 g) /MK << /BC [0.4 0.4 0.4] /BG [1 1 1] >> >>
+endobj
+21 0 obj
+<< /S /JavaScript /JS (event.rc = false;) >>
+endobj
+22 0 obj
+<< /S /JavaScript /JS (event.value = 999;) >>
+endobj
+23 0 obj
+<< /Type /Annot /Subtype /Widget /P 4 0 R /F 4 /FT /Tx /T (total) /AA << /K 21 0 R /C 22 0 R >> /Rect [200 380 350 400] /DA (/Helv 11 Tf 0 g) /MK << /BC [0.4 0.4 0.4] /BG [1 1 1] >> >>
+endobj
+24 0 obj
+<< /Type /Annot /Subtype /Widget /P 5 0 R /F 4 /FT /Tx /T (signoff) /Rect [200 740 450 760] /DA (/Helv 11 Tf 0 g) /MK << /BC [0.4 0.4 0.4] /BG [1 1 1] >> >>
+endobj
+25 0 obj
+<< /Length 542 >>
+stream
+BT /F1 16 Tf 0 Tr 22.4 TL 72 790 Td (Form fields \(AcroForm\)) Tj ET
+BT /F1 11 Tf 0 Tr 15.4 TL 72 745 Td (Name *) Tj ET
+BT /F1 11 Tf 0 Tr 15.4 TL 72 715 Td (Code \(5\)) Tj ET
+BT /F1 11 Tf 0 Tr 15.4 TL 72 685 Td (Notes) Tj ET
+BT /F1 11 Tf 0 Tr 15.4 TL 72 602 Td (Agree) Tj ET
+BT /F1 11 Tf 0 Tr 15.4 TL 72 573 Td (Size: S / M / L) Tj ET
+BT /F1 11 Tf 0 Tr 15.4 TL 72 535 Td (City) Tj ET
+BT /F1 11 Tf 0 Tr 15.4 TL 72 505 Td (Languages) Tj ET
+BT /F1 11 Tf 0 Tr 15.4 TL 72 415 Td (Reference) Tj ET
+BT /F1 11 Tf 0 Tr 15.4 TL 72 385 Td (Total) Tj ET
+
+endstream
+endobj
+4 0 obj
+<< /Type /Page /Parent 3 0 R /Contents 25 0 R /Annots [10 0 R 11 0 R 12 0 R 13 0 R 15 0 R 16 0 R 17 0 R 18 0 R 19 0 R 20 0 R 23 0 R] >>
+endobj
+26 0 obj
+<< /Length 53 >>
+stream
+BT /F1 11 Tf 0 Tr 15.4 TL 72 746 Td (Sign-off) Tj ET
+
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 3 0 R /Contents 26 0 R /Annots [24 0 R] >>
+endobj
+3 0 obj
+<< /Type /Pages /Kids [4 0 R 5 0 R] /Count 2 /MediaBox [0 0 595 842] /Resources << /Font << /F1 1 0 R >> >> >>
+endobj
+27 0 obj
+<< /Fields [10 0 R 11 0 R 12 0 R 13 0 R 14 0 R 18 0 R 19 0 R 20 0 R 23 0 R 24 0 R] /NeedAppearances true /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 2 0 R >> >> >>
+endobj
+28 0 obj
+<< /S /JavaScript /JS (app.alert\(1\);) >>
+endobj
+29 0 obj
+<< /JavaScript << /Names [(open) 28 0 R] >> >>
+endobj
+30 0 obj
+<< /Type /Catalog /Pages 3 0 R /AcroForm 27 0 R /Names 29 0 R >>
+endobj
+31 0 obj
+<< /Title (Form fields) /Author (FAI Office) /Producer (corpus/pdf/generate.py) /CreationDate (D:20261201120000Z) /ModDate (D:20261201120000Z) >>
+endobj
+xref
+0 32
+0000000000 65535 f
+0000000015 00000 n
+0000000225 00000 n
+0000004274 00000 n
+0000003938 00000 n
+0000004193 00000 n
+0000000322 00000 n
+0000000463 00000 n
+0000000621 00000 n
+0000000762 00000 n
+0000000920 00000 n
+0000001112 00000 n
+0000001292 00000 n
+0000001472 00000 n
+0000002097 00000 n
+0000001640 00000 n
+0000001793 00000 n
+0000001944 00000 n
+0000002190 00000 n
+0000002431 00000 n
+0000002659 00000 n
+0000002847 00000 n
+0000002908 00000 n
+0000002970 00000 n
+0000003171 00000 n
+0000003344 00000 n
+0000004089 00000 n
+0000004400 00000 n
+0000004579 00000 n
+0000004638 00000 n
+0000004701 00000 n
+0000004782 00000 n
+trailer
+<< /Size 32 /Root 30 0 R /Info 31 0 R /ID [<86AB201F724DAAE1A9FB2185573AFF9E> <86AB201F724DAAE1A9FB2185573AFF9E>] >>
+startxref
+4944
+%%EOF

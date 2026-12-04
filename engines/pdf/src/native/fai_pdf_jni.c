@@ -22,9 +22,11 @@
 #include <malloc.h>
 #endif
 
+#include "fpdf_annot.h"
 #include "fpdf_doc.h"
 #include "fpdf_edit.h"
 #include "fpdf_formfill.h"
+#include "fpdf_javascript.h"
 #include "fpdf_ppo.h"
 #include "fpdf_save.h"
 #include "fpdf_signature.h"
@@ -32,7 +34,7 @@
 #include "fpdfview.h"
 
 /* Must equal PdfiumNative.ABI; raised whenever a signature below changes. */
-#define FAI_BRIDGE_ABI 4
+#define FAI_BRIDGE_ABI 6
 
 /* Codes beyond FPDF_ERR_* (fpdfview.h), mirrored in PdfiumNative. */
 #define FAI_ERR_OUT_OF_MEMORY 100
@@ -583,8 +585,8 @@ static int arrange(FPDF_DOCUMENT dest, const int *at, const jint *turns, jsize n
     return 0;
 }
 
-/* Saves dest as a whole new file (no incremental update) through sink.write(byte[], int). */
-static int save_to(JNIEnv *env, FPDF_DOCUMENT dest, jobject sink) {
+/* Saves dest through sink.write(byte[], int) with FPDF_SaveAsCopy flags (FPDF_INCREMENTAL, FPDF_NO_INCREMENTAL, 0). */
+static int save_to(JNIEnv *env, FPDF_DOCUMENT dest, jobject sink, FPDF_DWORD flags) {
     fai_writer w;
     memset(&w, 0, sizeof w);
     w.base.version = 1;
@@ -603,7 +605,7 @@ static int save_to(JNIEnv *env, FPDF_DOCUMENT dest, jobject sink) {
         (*env)->ExceptionClear(env);
         return FAI_ERR_OUT_OF_MEMORY;
     }
-    int saved = FPDF_SaveAsCopy(dest, &w.base, FPDF_NO_INCREMENTAL);
+    int saved = FPDF_SaveAsCopy(dest, &w.base, flags);
     (*env)->DeleteLocalRef(env, w.buffer);
     if (w.failed) return FAI_ERR_WRITE;
     return saved ? 0 : FAI_ERR_SAVE;
@@ -653,7 +655,7 @@ JNIEXPORT jint JNICALL FAI_JNI(compose)(JNIEnv *env, jclass cls, jlongArray sour
     if (code == 0) code = arrange(dest, at, tn, n);
     if (code == 0) {
         FPDF_CopyViewerPreferences(dest, pdf_of(docs[0]));
-        code = save_to(env, dest, sink);
+        code = save_to(env, dest, sink, FPDF_NO_INCREMENTAL);
     }
     if (dest != NULL) FPDF_CloseDocument(dest);
     free(docs);
@@ -663,5 +665,270 @@ JNIEXPORT jint JNICALL FAI_JNI(compose)(JNIEnv *env, jclass cls, jlongArray sour
     free(at);
     free(idx);
     free(taken);
+    return code;
+}
+
+/* ---- Saving (P4.6, P4.7) ------------------------------------------------------------------------------------- */
+
+/*
+ * Saves an open document with its changes (filled form fields, annotations) through sink: an incremental update
+ * appended to the original bytes, or the whole file written anew (flags 0). Returns 0 or an error code.
+ */
+JNIEXPORT jint JNICALL FAI_JNI(saveDocument)(JNIEnv *env, jclass cls, jlong handle, jboolean incremental,
+                                             jobject sink) {
+    (void)cls;
+    return save_to(env, pdf_of(handle), sink, incremental ? FPDF_INCREMENTAL : 0);
+}
+
+/* ---- Form filling (P4.7) ------------------------------------------------------------------------------------- */
+
+/* PDFium refused a form change. */
+#define FAI_ERR_FORM 110
+
+/*
+ * Form fill environment of one document, made once when it opens with an AcroForm. JavaScript never runs: no
+ * IPDF_JSPLATFORM is given and the PDFium build has no V8, and the bridge never calls FORM_DoDocumentJSAction or
+ * the page and document actions. No callback is set (PDFium checks each before calling); the info record stays
+ * alive as long as the environment.
+ */
+typedef struct {
+    FPDF_FORMFILLINFO info;
+    FPDF_FORMHANDLE form;
+} fai_form;
+
+static FPDF_FORMHANDLE form_of(jlong handle) { return ((fai_form *)(intptr_t)handle)->form; }
+
+/* The environment of a document (a form handle), 0 when PDFium refuses it. Exit it before closing the document. */
+JNIEXPORT jlong JNICALL FAI_JNI(formInit)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env, (void)cls;
+    fai_form *f = calloc(1, sizeof(fai_form));
+    if (f == NULL) return 0;
+    f->info.version = 1;
+    f->form = FPDFDOC_InitFormFillEnvironment(pdf_of(handle), &f->info);
+    if (f->form == NULL) {
+        free(f);
+        return 0;
+    }
+    return (jlong)(intptr_t)f;
+}
+
+JNIEXPORT void JNICALL FAI_JNI(formExit)(JNIEnv *env, jclass cls, jlong form) {
+    (void)env, (void)cls;
+    fai_form *f = (fai_form *)(intptr_t)form;
+    if (f == NULL) return;
+    FPDFDOC_ExitFormFillEnvironment(f->form);
+    free(f);
+}
+
+/* Every page is announced after loading and before closing, so the form layer keeps a view of it meanwhile. */
+JNIEXPORT void JNICALL FAI_JNI(formPageLoaded)(JNIEnv *env, jclass cls, jlong form, jlong page) {
+    (void)env, (void)cls;
+    FORM_OnAfterLoadPage(page_of(page), form_of(form));
+}
+
+JNIEXPORT void JNICALL FAI_JNI(formPageClosing)(JNIEnv *env, jclass cls, jlong form, jlong page) {
+    (void)env, (void)cls;
+    FORM_OnBeforeClosePage(page_of(page), form_of(form));
+}
+
+/* Ends any edit in progress, so its value is in the document (before saving). */
+JNIEXPORT void JNICALL FAI_JNI(formCommit)(JNIEnv *env, jclass cls, jlong form) {
+    (void)env, (void)cls;
+    FORM_ForceToKillFocus(form_of(form));
+}
+
+/* render() with the form layer drawn on top (FPDF_FFLDraw): the fields as the form layer shows them. */
+JNIEXPORT jint JNICALL FAI_JNI(renderForm)(JNIEnv *env, jclass cls, jlong form, jlong page, jint start_x,
+                                           jint start_y, jint size_x, jint size_y, jint width, jint height,
+                                           jintArray argb) {
+    (void)cls;
+    if (width <= 0 || height <= 0 || size_x <= 0 || size_y <= 0 ||
+        (*env)->GetArrayLength(env, argb) != (jsize)((int64_t)width * height))
+        return FAI_ERR_BITMAP;
+    size_t stride = (size_t)width * 4;
+    void *pixels = malloc(stride * (size_t)height);
+    if (pixels == NULL) return FAI_ERR_OUT_OF_MEMORY;
+    FPDF_BITMAP bitmap = FPDFBitmap_CreateEx(width, height, FPDFBitmap_BGRA, pixels, (int)stride);
+    if (bitmap == NULL) {
+        free(pixels);
+        return FAI_ERR_BITMAP;
+    }
+    FPDFBitmap_FillRect(bitmap, 0, 0, width, height, 0xFFFFFFFF);
+    FPDF_RenderPageBitmap(bitmap, page_of(page), -start_x, -start_y, size_x, size_y, 0, FPDF_ANNOT);
+    FPDF_FFLDraw(form_of(form), bitmap, page_of(page), -start_x, -start_y, size_x, size_y, 0, FPDF_ANNOT);
+    FPDFBitmap_Destroy(bitmap);
+    (*env)->SetIntArrayRegion(env, argb, 0, width * height, (const jint *)pixels);
+    free(pixels);
+    return 0;
+}
+
+JNIEXPORT jint JNICALL FAI_JNI(annotCount)(JNIEnv *env, jclass cls, jlong page) {
+    (void)env, (void)cls;
+    return FPDFPage_GetAnnotCount(page_of(page));
+}
+
+/* Annotation index of a page when it is a widget, else NULL. Closed with FPDFPage_CloseAnnot. */
+static FPDF_ANNOTATION widget_at(jlong page, jint index) {
+    FPDF_ANNOTATION annot = FPDFPage_GetAnnot(page_of(page), index);
+    if (annot != NULL && FPDFAnnot_GetSubtype(annot) != FPDF_ANNOT_WIDGET) {
+        FPDFPage_CloseAnnot(annot);
+        return NULL;
+    }
+    return annot;
+}
+
+/* Field events whose JavaScript the form holds but never runs: keystroke, format, validate, calculate. */
+static const int FAI_FIELD_EVENTS[] = {FPDF_ANNOT_AACTION_KEY_STROKE, FPDF_ANNOT_AACTION_FORMAT,
+                                       FPDF_ANNOT_AACTION_VALIDATE, FPDF_ANNOT_AACTION_CALCULATE};
+
+/*
+ * Widget index of a page into out[0..10]: field type (FPDF_FORMFIELD_*), field flags (/Ff), rectangle in PDF space
+ * (left, bottom, right, top), checked, /MaxLen (0: none), option count, annotation flags (/F), number of field
+ * events with JavaScript. False when the annotation is not a widget.
+ */
+JNIEXPORT jboolean JNICALL FAI_JNI(formField)(JNIEnv *env, jclass cls, jlong form, jlong page, jint index,
+                                              jdoubleArray out) {
+    (void)cls;
+    FPDF_ANNOTATION annot = widget_at(page, index);
+    if (annot == NULL) return JNI_FALSE;
+    FPDF_FORMHANDLE h = form_of(form);
+    double v[11] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    FS_RECTF rect;
+    float max_len = 0;
+    v[0] = FPDFAnnot_GetFormFieldType(h, annot);
+    v[1] = FPDFAnnot_GetFormFieldFlags(h, annot);
+    if (FPDFAnnot_GetRect(annot, &rect)) v[2] = rect.left, v[3] = rect.bottom, v[4] = rect.right, v[5] = rect.top;
+    v[6] = FPDFAnnot_IsChecked(h, annot) ? 1 : 0;
+    if (FPDFAnnot_GetNumberValue(annot, "MaxLen", &max_len)) v[7] = max_len;
+    v[8] = FPDFAnnot_GetOptionCount(h, annot);
+    v[9] = FPDFAnnot_GetFlags(annot);
+    for (size_t e = 0; e < sizeof FAI_FIELD_EVENTS / sizeof FAI_FIELD_EVENTS[0]; e++) {
+        if (FPDFAnnot_GetFormAdditionalActionJavaScript(h, annot, FAI_FIELD_EVENTS[e], NULL, 0) > 2) v[10] += 1;
+    }
+    FPDFPage_CloseAnnot(annot);
+    (*env)->SetDoubleArrayRegion(env, out, 0, 11, v);
+    return JNI_TRUE;
+}
+
+/* One text of a widget: what 0 its field name, 1 value, 2 export value, 3 label of option; n bytes into buf. */
+static unsigned long field_text(FPDF_FORMHANDLE h, FPDF_ANNOTATION annot, jint what, jint option, FPDF_WCHAR *buf,
+                                unsigned long n) {
+    switch (what) {
+    case 0:
+        return FPDFAnnot_GetFormFieldName(h, annot, buf, n);
+    case 1:
+        return FPDFAnnot_GetFormFieldValue(h, annot, buf, n);
+    case 2:
+        return FPDFAnnot_GetFormFieldExportValue(h, annot, buf, n);
+    case 3:
+        return FPDFAnnot_GetOptionLabel(h, annot, option, buf, n);
+    default:
+        return 0;
+    }
+}
+
+/* A text of a widget (field_text) as UTF-16LE; NULL when empty or not a widget. */
+JNIEXPORT jbyteArray JNICALL FAI_JNI(formFieldText)(JNIEnv *env, jclass cls, jlong form, jlong page, jint index,
+                                                    jint what, jint option) {
+    (void)cls;
+    FPDF_ANNOTATION annot = widget_at(page, index);
+    if (annot == NULL) return NULL;
+    FPDF_FORMHANDLE h = form_of(form);
+    jbyteArray out = NULL;
+    unsigned long n = field_text(h, annot, what, option, NULL, 0);
+    if (n > 2) {
+        FPDF_WCHAR *buf = malloc(n);
+        if (buf != NULL) {
+            if (field_text(h, annot, what, option, buf, n) == n) out = java_bytes(env, buf, n - 2);
+            free(buf);
+        }
+    }
+    FPDFPage_CloseAnnot(annot);
+    return out;
+}
+
+JNIEXPORT jboolean JNICALL FAI_JNI(formOptionSelected)(JNIEnv *env, jclass cls, jlong form, jlong page, jint index,
+                                                       jint option) {
+    (void)env, (void)cls;
+    FPDF_ANNOTATION annot = widget_at(page, index);
+    if (annot == NULL) return JNI_FALSE;
+    jboolean selected = FPDFAnnot_IsOptionSelected(form_of(form), annot, option) ? JNI_TRUE : JNI_FALSE;
+    FPDFPage_CloseAnnot(annot);
+    return selected;
+}
+
+/* Number of document-level JavaScript actions (never run); 0 when none or unreadable. */
+JNIEXPORT jint JNICALL FAI_JNI(documentScripts)(JNIEnv *env, jclass cls, jlong handle) {
+    (void)env, (void)cls;
+    int n = FPDFDoc_GetJavaScriptActionCount(pdf_of(handle));
+    return n < 0 ? 0 : n;
+}
+
+/*
+ * Replaces the text of a text field (or editable combo box) with text (UTF-16LE): the form layer edits it like
+ * typing (it keeps /MaxLen), then the focus ends, which writes the value and a new appearance. 0 or an error code.
+ */
+JNIEXPORT jint JNICALL FAI_JNI(formSetText)(JNIEnv *env, jclass cls, jlong form, jlong page, jint index,
+                                            jbyteArray text) {
+    (void)cls;
+    FPDF_ANNOTATION annot = widget_at(page, index);
+    if (annot == NULL) return FAI_ERR_ARGUMENT;
+    FPDF_FORMHANDLE h = form_of(form);
+    jsize n = (*env)->GetArrayLength(env, text);
+    FPDF_WCHAR *wide = malloc((size_t)n + sizeof(FPDF_WCHAR));
+    int code = 0;
+    if (wide == NULL) {
+        code = FAI_ERR_OUT_OF_MEMORY;
+    } else {
+        (*env)->GetByteArrayRegion(env, text, 0, n, (jbyte *)wide);
+        wide[n / 2] = 0;
+        if (!FORM_SetFocusedAnnot(h, annot)) {
+            code = FAI_ERR_FORM;
+        } else {
+            FORM_SelectAllText(h, page_of(page));
+            FORM_ReplaceSelection(h, page_of(page), wide);
+            if (!FORM_ForceToKillFocus(h)) code = FAI_ERR_FORM;
+        }
+        free(wide);
+    }
+    FPDFPage_CloseAnnot(annot);
+    return code;
+}
+
+/* Clicks the middle of a check box or radio button (as a pointer would): toggles or chooses it. 0 or a code. */
+JNIEXPORT jint JNICALL FAI_JNI(formClick)(JNIEnv *env, jclass cls, jlong form, jlong page, jint index) {
+    (void)env, (void)cls;
+    FPDF_ANNOTATION annot = widget_at(page, index);
+    if (annot == NULL) return FAI_ERR_ARGUMENT;
+    FPDF_FORMHANDLE h = form_of(form);
+    FS_RECTF rect;
+    int code = 0;
+    if (!FPDFAnnot_GetRect(annot, &rect)) {
+        code = FAI_ERR_ARGUMENT;
+    } else {
+        double x = (rect.left + rect.right) / 2;
+        double y = (rect.top + rect.bottom) / 2;
+        FORM_OnMouseMove(h, page_of(page), 0, x, y);
+        if (!FORM_OnLButtonDown(h, page_of(page), 0, x, y)) code = FAI_ERR_FORM;
+        FORM_OnLButtonUp(h, page_of(page), 0, x, y);
+        FORM_ForceToKillFocus(h);
+    }
+    FPDFPage_CloseAnnot(annot);
+    return code;
+}
+
+/* Selects or clears option of a combo box or list box, then ends the focus (writes value and appearance). */
+JNIEXPORT jint JNICALL FAI_JNI(formSelectOption)(JNIEnv *env, jclass cls, jlong form, jlong page, jint index,
+                                                 jint option, jboolean selected) {
+    (void)env, (void)cls;
+    FPDF_ANNOTATION annot = widget_at(page, index);
+    if (annot == NULL) return FAI_ERR_ARGUMENT;
+    FPDF_FORMHANDLE h = form_of(form);
+    int code = 0;
+    if (!FORM_SetFocusedAnnot(h, annot) || !FORM_SetIndexSelected(h, page_of(page), option, selected)) {
+        code = FAI_ERR_FORM;
+    }
+    if (!FORM_ForceToKillFocus(h) && code == 0) code = FAI_ERR_FORM;
+    FPDFPage_CloseAnnot(annot);
     return code;
 }

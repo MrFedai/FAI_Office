@@ -12,7 +12,7 @@ package org.faioffice.engines.pdf
  */
 @Suppress("TooManyFunctions") // one function per bridge entry point
 internal object PdfiumNative {
-    const val ABI: Int = 4
+    const val ABI: Int = 6
 
     // FPDF_GetLastError() codes (fpdfview.h) and the bridge's own codes.
     const val ERR_UNKNOWN: Int = 1
@@ -181,6 +181,108 @@ internal object PdfiumNative {
         sink: ComposeSink,
     ): Int
 
+    // ---- Saving (P4.6, P4.7) ----
+
+    /** Saves the open document with its changes through [sink], incremental or whole; 0 or an error code. */
+    @JvmStatic external fun saveDocument(
+        handle: Long,
+        incremental: Boolean,
+        sink: ComposeSink,
+    ): Int
+
+    // ---- Form filling (P4.7): `form` is the handle of [formInit]; text goes as UTF-16LE bytes ----
+
+    /** PDFium refused a form change. */
+    const val ERR_FORM: Int = 110
+
+    /** The form fill environment of a document, 0 when refused; [formExit] before the document closes. */
+    @JvmStatic external fun formInit(handle: Long): Long
+
+    @JvmStatic external fun formExit(form: Long)
+
+    @JvmStatic external fun formPageLoaded(
+        form: Long,
+        page: Long,
+    )
+
+    @JvmStatic external fun formPageClosing(
+        form: Long,
+        page: Long,
+    )
+
+    /** Ends an edit in progress (its value goes into the document). */
+    @JvmStatic external fun formCommit(form: Long)
+
+    /** [render] with the form layer drawn on top. */
+    @JvmStatic external fun renderForm(
+        form: Long,
+        page: Long,
+        startX: Int,
+        startY: Int,
+        sizeX: Int,
+        sizeY: Int,
+        width: Int,
+        height: Int,
+        argb: IntArray,
+    ): Int
+
+    @JvmStatic external fun annotCount(page: Long): Int
+
+    /**
+     * Widget [index] into `out[0..10]`: type, field flags, left, bottom, right, top (PDF space), checked, max length,
+     * option count, annotation flags, field events with JavaScript. False when the annotation is not a widget.
+     */
+    @JvmStatic external fun formField(
+        form: Long,
+        page: Long,
+        index: Int,
+        out: DoubleArray,
+    ): Boolean
+
+    /** [what]: [TEXT_NAME], [TEXT_VALUE], [TEXT_EXPORT] or [TEXT_OPTION] ([option]); null when empty. */
+    @JvmStatic external fun formFieldText(
+        form: Long,
+        page: Long,
+        index: Int,
+        what: Int,
+        option: Int,
+    ): ByteArray?
+
+    @JvmStatic external fun formOptionSelected(
+        form: Long,
+        page: Long,
+        index: Int,
+        option: Int,
+    ): Boolean
+
+    @JvmStatic external fun documentScripts(handle: Long): Int
+
+    @JvmStatic external fun formSetText(
+        form: Long,
+        page: Long,
+        index: Int,
+        text: ByteArray,
+    ): Int
+
+    @JvmStatic external fun formClick(
+        form: Long,
+        page: Long,
+        index: Int,
+    ): Int
+
+    @JvmStatic external fun formSelectOption(
+        form: Long,
+        page: Long,
+        index: Int,
+        option: Int,
+        selected: Boolean,
+    ): Int
+
+    const val TEXT_NAME: Int = 0
+    const val TEXT_VALUE: Int = 1
+    const val TEXT_EXPORT: Int = 2
+    const val TEXT_OPTION: Int = 3
+
     /** The typed error for bridge code [code]; [passwordGiven] tells a wrong password from a missing one. */
     fun error(
         code: Int,
@@ -195,6 +297,7 @@ internal object PdfiumNative {
             ERR_OUT_OF_MEMORY, ERR_BITMAP, ERR_WRITE -> PdfError.OutOfMemory
             ERR_IMPORT -> PdfError.Damaged
             ERR_ARGUMENT -> PdfError.InvalidArgument("page or document outside the request")
+            ERR_FORM -> PdfError.InvalidArgument("the form refused the change")
             else -> PdfError.Unknown(code)
         }
 

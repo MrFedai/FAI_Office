@@ -28,6 +28,7 @@ No public (third-party) PDF is in the corpus yet: each would need its own row he
 | `arabic.pdf` | Arabic text, embedded Type 3 font with ToUnicode, glyphs placed right to left | generate.py | MPL-2.0 |
 | `outline-links.pdf` | Nested outline (destinations, GoTo and URI actions), link annotations to a page and to a URI | generate.py | MPL-2.0 |
 | `acroform.pdf` | AcroForm: text field and check box with appearance streams | generate.py | MPL-2.0 |
+| `form-fields.pdf` | Form filling (P4.7): every AcroForm field type on two pages (text: required, MaxLen, multi-line, read-only; check box, radio group, combo, multi-select list), field and document JavaScript that is never run; uncompressed streams | generate.py | MPL-2.0 |
 | `xfa-only.pdf` | XFA-only form (`NeedsRendering`): the engine answers "unsupported" | generate.py | MPL-2.0 |
 | `signed.pdf` | Signature field and signature dictionary with an exact ByteRange; the PKCS#7 blob is zeros (signed in structure only, nothing verifies) | generate.py | MPL-2.0 |
 | `password-user.pdf` | RC4 128-bit, revision 3; user password `fai-test`, owner password `fai-owner` | generate.py | MPL-2.0 |

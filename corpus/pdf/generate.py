@@ -723,6 +723,7 @@ def main():
         "arabic.pdf": arabic(),
         "outline-links.pdf": outline_links(),
         "acroform.pdf": acroform(),
+        "form-fields.pdf": form_fields(),
         "xfa-only.pdf": xfa_only(),
         "signed.pdf": signed(),
         "password-user.pdf": encrypted("password-user.pdf", "fai-test", "fai-owner",
@@ -784,6 +785,104 @@ def main():
         return 0
     print("%d files, %d bytes in %s" % (len(files), total, OUT))
     return 0
+
+
+# ---- Form filling (PHASE4_PLAN P4.7) ------------------------------------------------------------------------------
+
+# Field flags (/Ff, PDF 32000 12.7.3.1, 12.7.4).
+FF_READ_ONLY = 1 << 0
+FF_REQUIRED = 1 << 1
+FF_MULTILINE = 1 << 12
+FF_NO_TOGGLE_TO_OFF = 1 << 14
+FF_RADIO = 1 << 15
+FF_COMBO = 1 << 17
+FF_MULTI_SELECT = 1 << 21
+
+
+def form_fields():
+    """Every AcroForm field type the viewer fills (P4.7), on two pages; the /Annots order is the tab order.
+
+    Page 1: name (text, required), code (text, MaxLen 5), notes (multi-line text), agree (check box), size (radio
+    group S / M / L, M chosen), city (combo box), langs (multi-select list box), ref (read-only text) and total
+    (text with keystroke and calculate JavaScript, which the viewer never runs); the catalog also holds a
+    document-level script. Page 2: signoff (text). Text and choice fields carry no appearance stream
+    (/NeedAppearances): PDFium draws them, and writes one when a value changes. Streams are not compressed, so the
+    file reads as text.
+    """
+    w = Writer("1.7")
+    labels = helvetica(w)
+    helv = w.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>")
+    tree = w.reserve()
+    first = w.reserve()
+    second = w.reserve()
+    da = "/DA (/Helv 11 Tf 0 g)"
+    box = "/MK << /BC [0.4 0.4 0.4] /BG [1 1 1] >>"
+    fields = []
+    annots = {first: [], second: []}
+
+    def widget(page, body):
+        num = w.add("<< /Type /Annot /Subtype /Widget /P %d 0 R /F 4 %s >>" % (page, body))
+        annots[page].append(num)
+        return num
+
+    def field(page, body):
+        num = widget(page, body)
+        fields.append(num)
+        return num
+
+    def appearance(ops, size=16):
+        return w.add_stream(ops, " /Type /XObject /Subtype /Form /BBox [0 0 %d %d]" % (size, size), compress=False)
+
+    off = appearance(b"1 g 0 0 16 16 re f 0.4 G 0.5 0.5 15 15 re S")
+    on = appearance(b"1 g 0 0 16 16 re f 0.4 G 0.5 0.5 15 15 re S 0 g 4 4 8 8 re f")
+    dot_off = appearance(b"1 g 0 0 14 14 re f 0.4 G 0.5 0.5 13 13 re S", 14)
+    dot_on = appearance(b"1 g 0 0 14 14 re f 0.4 G 0.5 0.5 13 13 re S 0 g 4 4 6 6 re f", 14)
+
+    field(first, "/FT /Tx /T (name) /TU (Full name) /Ff %d /Rect [200 740 450 760] %s %s" % (FF_REQUIRED, da, box))
+    field(first, "/FT /Tx /T (code) /MaxLen 5 /Rect [200 710 300 730] %s %s" % (da, box))
+    field(first, "/FT /Tx /T (notes) /Ff %d /Rect [200 630 450 700] %s %s" % (FF_MULTILINE, da, box))
+    field(first, "/FT /Btn /T (agree) /V /Off /AS /Off /Rect [200 598 216 614] /AP << /N << /Yes %d 0 R /Off %d 0 R "
+                 ">> >>" % (on, off))
+    size = w.reserve()
+    kids = []
+    for i, state in enumerate(["S", "M", "L"]):
+        x = 200 + 60 * i
+        chosen = "M" if state == "M" else "Off"
+        kids.append(widget(first, "/Parent %d 0 R /AS /%s /Rect [%d 570 %d 584] /AP << /N << /%s %d 0 R /Off %d 0 R "
+                                  ">> >>" % (size, chosen, x, x + 14, state, dot_on, dot_off)))
+    w.put(size, "<< /FT /Btn /T (size) /Ff %d /V /M /DV /M /Kids [%s] >>"
+          % (FF_RADIO | FF_NO_TOGGLE_TO_OFF, " ".join("%d 0 R" % k for k in kids)))
+    fields.append(size)
+    field(first, "/FT /Ch /T (city) /Ff %d /Opt [(Ankara) (Istanbul) (Izmir)] /V (Ankara) /DV (Ankara) "
+                 "/Rect [200 530 350 550] %s %s" % (FF_COMBO, da, box))
+    field(first, "/FT /Ch /T (langs) /Ff %d /Opt [(English) (German) (French) (Turkish)] /Rect [200 440 350 520] %s %s"
+          % (FF_MULTI_SELECT, da, box))
+    field(first, "/FT /Tx /T (ref) /Ff %d /V (FAI-001) /Rect [200 410 350 430] %s %s" % (FF_READ_ONLY, da, box))
+    keystroke = w.add("<< /S /JavaScript /JS (event.rc = false;) >>")
+    calculate = w.add("<< /S /JavaScript /JS (event.value = 999;) >>")
+    field(first, "/FT /Tx /T (total) /AA << /K %d 0 R /C %d 0 R >> /Rect [200 380 350 400] %s %s"
+          % (keystroke, calculate, da, box))
+    field(second, "/FT /Tx /T (signoff) /Rect [200 740 450 760] %s %s" % (da, box))
+
+    rows = [("Name *", 745), ("Code (5)", 715), ("Notes", 685), ("Agree", 602), ("Size: S / M / L", 573),
+            ("City", 535), ("Languages", 505), ("Reference", 415), ("Total", 385)]
+    content = text_block("F1", 16, 72, 790, ["Form fields (AcroForm)"])
+    for label, y in rows:
+        content += text_block("F1", 11, 72, y, [label])
+    pages = {first: content, second: text_block("F1", 11, 72, 746, ["Sign-off"])}
+    for page, ops in pages.items():
+        contents = w.add_stream(ops, compress=False)
+        w.put(page, "<< /Type /Page /Parent %d 0 R /Contents %d 0 R /Annots [%s] >>"
+              % (tree, contents, " ".join("%d 0 R" % a for a in annots[page])))
+    w.put(tree, "<< /Type /Pages /Kids [%d 0 R %d 0 R] /Count 2%s /Resources << /Font << /F1 %d 0 R >> >> >>"
+          % (first, second, media(A4), labels))
+    form = w.add("<< /Fields [%s] /NeedAppearances true /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv %d 0 R >> >> >>"
+                 % (" ".join("%d 0 R" % f for f in fields), helv))
+    script = w.add("<< /S /JavaScript /JS (app.alert\\(1\\);) >>")
+    names = w.add("<< /JavaScript << /Names [(open) %d 0 R] >> >>" % script)
+    root = w.add("<< /Type /Catalog /Pages %d 0 R /AcroForm %d 0 R /Names %d 0 R >>" % (tree, form, names))
+    return w.build("/Root %d 0 R /Info %d 0 R %s"
+                   % (root, info(w, "Form fields"), id_entry("form-fields.pdf")))
 
 
 if __name__ == "__main__":

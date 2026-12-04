@@ -17,9 +17,19 @@ internal class NativePdfDocument(
     // Engine thread only; 0 once closed.
     private var handle: Long,
     override val pageCount: Int,
-) : PdfDocument {
+) : PdfDocument,
+    PdfFormFilling,
+    PdfSavable {
     /** Completed when the document closes; a document opened through a FileRef holds its file until then. */
     val closed = CompletableDeferred<Unit>()
+
+    // P4.7: the form fill environment, made once for a document with an AcroForm; engine thread only.
+    private var form: NativeForm? =
+        if (PdfiumNative.formType(handle) == PdfiumNative.FORM_ACRO) {
+            PdfiumNative.formInit(handle).takeIf { it != 0L }?.let(::NativeForm)
+        } else {
+            null
+        }
 
     /** The bridge handle for [NativePdfEditor] (engine thread only); 0 once closed. */
     val handleOnEngineThread: Long get() = handle
@@ -141,12 +151,71 @@ internal class NativePdfDocument(
 
     override suspend fun trimMemory() = PdfiumEngineThread.run { PdfiumNative.trimMemory() }
 
+    // ---- Form filling (P4.7) and saving ----
+
+    override suspend fun form(): PdfResult<PdfForm> = withForm(PdfResult.Success(PdfForm.EMPTY)) { it.read(formPages) }
+
+    override suspend fun setText(
+        id: PdfFieldId,
+        text: String,
+    ): PdfResult<PdfForm> = withForm(NO_FORM) { it.setText(formPages, id, text) }
+
+    override suspend fun setChecked(
+        id: PdfFieldId,
+        checked: Boolean,
+    ): PdfResult<PdfForm> = withForm(NO_FORM) { it.setChecked(formPages, id, checked) }
+
+    override suspend fun selectOptions(
+        id: PdfFieldId,
+        indices: Set<Int>,
+    ): PdfResult<PdfForm> = withForm(NO_FORM) { it.selectOptions(formPages, id, indices) }
+
+    override suspend fun resetForm(): PdfResult<PdfForm> =
+        withForm(PdfResult.Success(PdfForm.EMPTY)) { it.reset(formPages) }
+
+    override suspend fun save(incremental: Boolean): PdfResult<PdfBytes> =
+        PdfiumEngineThread.result {
+            if (handle == 0L) return@result PdfResult.Failure(PdfError.Closed)
+            form?.let { PdfiumNative.formCommit(it.handle) }
+            val sink = ComposeSink()
+            val code = PdfiumNative.saveDocument(handle, incremental, sink)
+            if (code != 0) return@result PdfResult.Failure(PdfiumNative.error(code))
+            form?.saved(formPages)
+            PdfResult.Success(PdfBytes(sink.blocks))
+        }
+
+    /** On the engine thread: [block] with the form, [none] without one, Closed once closed. */
+    private suspend fun withForm(
+        none: PdfResult<PdfForm>,
+        block: (NativeForm) -> PdfResult<PdfForm>,
+    ): PdfResult<PdfForm> =
+        PdfiumEngineThread.result {
+            val form = form
+            when {
+                handle == 0L -> PdfResult.Failure(PdfError.Closed)
+                form == null -> none
+                else -> block(form)
+            }
+        }
+
+    private val formPages =
+        object : FormPages {
+            override val document: Long get() = handle
+            override val pageCount: Int get() = this@NativePdfDocument.pageCount
+
+            override fun page(index: Int): Long = this@NativePdfDocument.page(index)
+
+            override fun geometry(page: Long): PageGeometry = this@NativePdfDocument.geometry(page)
+        }
+
     override suspend fun close() = PdfiumEngineThread.run { closeOnEngineThread() }
 
     fun closeOnEngineThread() {
         if (handle == 0L) return
-        pages.values.forEach(PdfiumNative::closePage)
+        pages.values.forEach(::release)
         pages.clear()
+        form?.let { PdfiumNative.formExit(it.handle) }
+        form = null
         PdfiumNative.closeDocument(handle)
         handle = 0L
         engine.forget(this)
@@ -194,13 +263,20 @@ internal class NativePdfDocument(
         pages[index]?.let { return it }
         val page = PdfiumNative.loadPage(handle, index)
         if (page == 0L) return 0L
+        form?.let { PdfiumNative.formPageLoaded(it.handle, page) }
         pages[index] = page
         if (pages.size > PAGE_CACHE) {
             val eldest = pages.entries.first()
             pages.remove(eldest.key)
-            PdfiumNative.closePage(eldest.value)
+            release(eldest.value)
         }
         return page
+    }
+
+    /** Engine thread: closes a loaded page, telling the form layer first. */
+    private fun release(page: Long) {
+        form?.let { PdfiumNative.formPageClosing(it.handle, page) }
+        PdfiumNative.closePage(page)
     }
 
     private fun render(
@@ -210,8 +286,23 @@ internal class NativePdfDocument(
         sizeY: Int,
     ): PdfResult<PdfBitmap> {
         val argb = IntArray(region.width * region.height)
+        val form = form
         val code =
-            PdfiumNative.render(page, region.left, region.top, sizeX, sizeY, region.width, region.height, argb)
+            if (form != null) {
+                PdfiumNative.renderForm(
+                    form.handle,
+                    page,
+                    region.left,
+                    region.top,
+                    sizeX,
+                    sizeY,
+                    region.width,
+                    region.height,
+                    argb,
+                )
+            } else {
+                PdfiumNative.render(page, region.left, region.top, sizeX, sizeY, region.width, region.height, argb)
+            }
         if (code != 0) return PdfResult.Failure(PdfiumNative.error(code))
         return PdfResult.Success(PdfBitmap(region.width, region.height, argb))
     }
@@ -240,6 +331,7 @@ internal class NativePdfDocument(
         const val MAX_LINKS = 10_000
         const val MAX_OUTLINE_ITEMS = 10_000
         const val MAX_OUTLINE_DEPTH = 32
+        val NO_FORM = PdfResult.Failure(PdfError.InvalidArgument("the document has no fillable form"))
 
         /** Largest side of a page laid out for rendering: 2^24 px, well inside PDFium's int coordinates. */
         const val MAX_LAYOUT = 1L shl 24
