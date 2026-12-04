@@ -7,3 +7,7 @@
 -keepclasseswithmembernames,includedescriptorclasses class org.faioffice.engines.pdf.PdfiumNative {
     native <methods>;
 }
+# The read callback of documents opened from a FileRef (FPDF_LoadCustomDocument): called from C only.
+-keep class org.faioffice.engines.pdf.ReaderSource {
+    boolean read(long, byte[], int);
+}

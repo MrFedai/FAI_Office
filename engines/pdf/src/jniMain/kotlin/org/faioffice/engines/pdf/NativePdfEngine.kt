@@ -3,15 +3,26 @@
 
 package org.faioffice.engines.pdf
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExecutorCoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.faioffice.core.files.FileAccess
+import org.faioffice.core.files.FileRef
+import org.faioffice.core.files.FileResult
 import java.util.concurrent.Executors
 
 /**
  * The one engine thread of the process (PHASE4_PLAN Decisions, engine isolation): PDFium is not thread-safe, so
- * every PDFium call of every engine and document runs here. A daemon thread with a large stack, because deeply
- * nested hostile files recurse in PDFium's parser.
+ * every PDFium call of every engine and document runs here, one after the other (an actor). A daemon thread with a
+ * large stack, because deeply nested hostile files recurse in PDFium's parser.
  */
 internal object PdfiumEngineThread {
     private const val STACK_BYTES = 16L * 1024 * 1024
@@ -24,6 +35,16 @@ internal object PdfiumEngineThread {
     }
 
     suspend fun <T> run(block: () -> T): T = withContext(dispatcher) { block() }
+
+    /** Runs [block] on the engine thread; a Java heap shortage there (arrays, decoded text) is [PdfError.OutOfMemory]. */
+    suspend fun <T> result(block: () -> PdfResult<T>): PdfResult<T> =
+        run {
+            try {
+                block()
+            } catch (_: OutOfMemoryError) {
+                PdfResult.Failure(PdfError.OutOfMemory)
+            }
+        }
 }
 
 /**
@@ -69,31 +90,97 @@ internal class NativePdfEngine(
     private var closed = false
     private val documents = mutableSetOf<NativePdfDocument>()
 
+    /** Coroutines that keep a [FileAccess.readRandom] block open while its document is open. */
+    private val holders = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    override suspend fun open(
+        files: FileAccess,
+        ref: FileRef,
+        password: String?,
+    ): PdfResult<PdfDocument> {
+        val answer = CompletableDeferred<PdfResult<PdfDocument>>()
+        val holder =
+            holders.launch {
+                val read = files.readRandom(ref) { reader -> hold(ReaderSource(reader), password, answer) }
+                if (read is FileResult.Failure) answer.complete(PdfResult.Failure(PdfError.File(read.error)))
+            }
+        // Ended without answering: cancelled before the document opened (the engine closed meanwhile).
+        holder.invokeOnCompletion { answer.complete(PdfResult.Failure(PdfError.Closed)) }
+        return try {
+            answer.await()
+        } catch (e: CancellationException) {
+            holder.cancel() // closes a document that opened after all
+            throw e
+        }
+    }
+
+    /**
+     * Inside the readRandom block: opens the document over [source], answers, and keeps the block (and with it the
+     * file) open until the document closes. A document nobody receives any more is closed again.
+     */
+    private suspend fun hold(
+        source: ReaderSource,
+        password: String?,
+        answer: CompletableDeferred<PdfResult<PdfDocument>>,
+    ) {
+        if (source.size == 0L) {
+            answer.complete(PdfResult.Failure(PdfError.Damaged))
+            return
+        }
+        val opened =
+            withContext(NonCancellable) {
+                openNative(password, source) { pw, err -> PdfiumNative.openCustom(source.size, source, pw, err) }
+            }
+        if (opened !is PdfResult.Success) {
+            answer.complete(opened)
+            return
+        }
+        val document = opened.value
+        try {
+            if (answer.complete(opened)) document.closed.await()
+        } finally {
+            withContext(NonCancellable) { document.close() }
+        }
+    }
+
     override suspend fun openFile(
         path: String,
         password: String?,
-    ): PdfResult<PdfDocument> = open(password) { pw, err -> PdfiumNative.openFile(path.encodeToByteArray(), pw, err) }
+    ): PdfResult<PdfDocument> =
+        openNative(password) { pw, err -> PdfiumNative.openFile(path.encodeToByteArray(), pw, err) }
 
     override suspend fun openBytes(
         bytes: ByteArray,
         password: String?,
-    ): PdfResult<PdfDocument> = open(password) { pw, err -> PdfiumNative.openBytes(bytes, pw, err) }
+    ): PdfResult<PdfDocument> = openNative(password) { pw, err -> PdfiumNative.openBytes(bytes, pw, err) }
 
-    private suspend fun open(
+    private suspend fun openNative(
         password: String?,
+        source: ReaderSource? = null,
         native: (ByteArray?, IntArray) -> Long,
-    ): PdfResult<PdfDocument> =
-        PdfiumEngineThread.run {
-            ready()?.let { return@run PdfResult.Failure(it) }
+    ): PdfResult<NativePdfDocument> =
+        PdfiumEngineThread.result {
+            val notReady = ready()
+            if (notReady != null) return@result PdfResult.Failure(notReady)
             val error = IntArray(1)
-            val handle =
-                try {
-                    native(password?.encodeToByteArray(), error)
-                } catch (_: OutOfMemoryError) {
-                    return@run PdfResult.Failure(PdfError.OutOfMemory)
+            val handle = native(password?.encodeToByteArray(), error)
+            if (handle == 0L) {
+                val fileError = source?.error
+                return@result PdfResult.Failure(
+                    if (fileError != null) PdfError.File(fileError) else PdfiumNative.error(error[0], password != null),
+                )
+            }
+            val rejected =
+                when {
+                    PdfiumNative.pageCount(handle) <= 0 -> PdfError.Damaged
+                    PdfiumNative.formType(handle) == PdfiumNative.FORM_XFA_FULL -> XFA_ONLY
+                    else -> null
                 }
-            if (handle == 0L) return@run PdfResult.Failure(PdfiumNative.error(error[0]))
-            val document = NativePdfDocument(this, handle, PdfiumNative.pageCount(handle).coerceAtLeast(0))
+            if (rejected != null) {
+                PdfiumNative.closeDocument(handle)
+                return@result PdfResult.Failure(rejected)
+            }
+            val document = NativePdfDocument(this, handle, PdfiumNative.pageCount(handle))
             documents += document
             PdfResult.Success(document)
         }
@@ -112,7 +199,7 @@ internal class NativePdfEngine(
         documents -= document
     }
 
-    override suspend fun close() =
+    override suspend fun close() {
         PdfiumEngineThread.run {
             if (closed) return@run
             documents.toList().forEach { it.closeOnEngineThread() }
@@ -120,62 +207,10 @@ internal class NativePdfEngine(
             holding = false
             closed = true
         }
-}
-
-internal class NativePdfDocument(
-    private val engine: NativePdfEngine,
-    // Engine thread only; 0 once closed.
-    private var handle: Long,
-    override val pageCount: Int,
-) : PdfDocument {
-    override suspend fun pageSize(index: Int): PdfResult<PdfPageSize> =
-        PdfiumEngineThread.run {
-            invalid(index)?.let { return@run PdfResult.Failure(it) }
-            val size = DoubleArray(2)
-            if (PdfiumNative.pageSize(handle, index, size)) {
-                PdfResult.Success(PdfPageSize(size[0], size[1]))
-            } else {
-                PdfResult.Failure(PdfError.PageNotFound)
-            }
-        }
-
-    override suspend fun renderPage(
-        index: Int,
-        widthPx: Int,
-        heightPx: Int,
-    ): PdfResult<PdfBitmap> {
-        val side = 1..PdfDocument.MAX_BITMAP_SIDE
-        if (widthPx !in side || heightPx !in side || widthPx.toLong() * heightPx > PdfDocument.MAX_BITMAP_PIXELS) {
-            return PdfResult.Failure(PdfError.InvalidArgument("bitmap $widthPx x $heightPx is outside the limits"))
-        }
-        return PdfiumEngineThread.run {
-            invalid(index)?.let { return@run PdfResult.Failure(it) }
-            val argb =
-                try {
-                    IntArray(widthPx * heightPx)
-                } catch (_: OutOfMemoryError) {
-                    return@run PdfResult.Failure(PdfError.OutOfMemory)
-                }
-            when (val code = PdfiumNative.renderPage(handle, index, widthPx, heightPx, argb)) {
-                0 -> PdfResult.Success(PdfBitmap(widthPx, heightPx, argb))
-                else -> PdfResult.Failure(PdfiumNative.error(code))
-            }
-        }
+        holders.cancel()
     }
 
-    override suspend fun close() = PdfiumEngineThread.run { closeOnEngineThread() }
-
-    fun closeOnEngineThread() {
-        if (handle == 0L) return
-        PdfiumNative.closeDocument(handle)
-        handle = 0L
-        engine.forget(this)
+    private companion object {
+        val XFA_ONLY = PdfError.Unsupported(PdfError.Feature.XfaForm)
     }
-
-    private fun invalid(index: Int): PdfError? =
-        when {
-            handle == 0L -> PdfError.Closed
-            index !in 0 until pageCount -> PdfError.PageNotFound
-            else -> null
-        }
 }

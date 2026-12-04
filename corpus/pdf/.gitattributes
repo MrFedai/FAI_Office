@@ -1,0 +1,2 @@
+# Corpus files are compared byte for byte with generate.py (--check): never convert line endings.
+*.pdf binary

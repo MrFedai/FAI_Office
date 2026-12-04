@@ -23,6 +23,13 @@ kotlin {
                 .get()
                 .toInt()
         withHostTest {}
+        // The bridge calls ReaderSource.read by name (FPDF_LoadCustomDocument): R8 in the APK must keep it.
+        optimization {
+            consumerKeepRules.apply {
+                publish = true
+                file("proguard-consumer.pro")
+            }
+        }
     }
     jvm("desktop")
     @OptIn(ExperimentalWasmDsl::class)
@@ -33,13 +40,20 @@ kotlin {
     }
 
     sourceSets {
-        commonMain.dependencies { implementation(libs.kotlinx.coroutines.core) }
+        commonMain.dependencies {
+            // The API opens a Phase 3 FileRef through FileAccess.readRandom (P4.2).
+            api(project(":core"))
+            implementation(libs.kotlinx.coroutines.core)
+        }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
             implementation(libs.kotlinx.coroutines.test)
         }
         androidMain { kotlin.srcDir("src/jniMain/kotlin") }
         named("desktopMain") { kotlin.srcDir("src/jniMain/kotlin") }
+        // The corpus contract suite (P4.2), one source for the desktop JVM and the Android host JVM.
+        named("desktopTest") { kotlin.srcDir("src/jniTest/kotlin") }
+        named("androidHostTest") { kotlin.srcDir("src/jniTest/kotlin") }
     }
 }
 
@@ -146,13 +160,30 @@ val buildPdfBridge by tasks.registering(BuildPdfBridge::class) {
     outputDir.set(layout.buildDirectory.dir("native/${pdfiumHost ?: "none"}"))
 }
 
-tasks.named<Test>("desktopTest") {
+// Desktop tests and Android host tests both run on this machine's JVM, so both load the desktop bridge: the corpus
+// contract suite (src/jniTest) runs on each. The Android engine itself (createPdfEngine) still finds no library on
+// the host and answers "not available" (AndroidHostPdfEngineTest).
+val corpusDir: File = rootProject.file("corpus/pdf")
+
+// The corpus is written by corpus/pdf/generate.py and committed; before the corpus tests this checks that the
+// committed files are exactly what the script writes (regenerate: python3 corpus/pdf/generate.py).
+val checkPdfCorpus by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Checks that corpus/pdf matches corpus/pdf/generate.py."
+    inputs.dir(corpusDir).withPathSensitivity(PathSensitivity.RELATIVE)
+    commandLine("python3", File(corpusDir, "generate.py").absolutePath, "--check")
+}
+
+tasks.withType<Test>().matching { it.name == "desktopTest" || it.name == "testAndroidHostTest" }.configureEach {
+    dependsOn(checkPdfCorpus)
+    inputs.dir(corpusDir).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("pdfCorpus")
+    systemProperty("fai.corpus.pdf", corpusDir.absolutePath)
     if (pdfiumHost != null) {
         dependsOn(buildPdfBridge)
         inputs.dir(buildPdfBridge.flatMap { it.outputDir })
         val dir = layout.buildDirectory.dir("native/$pdfiumHost")
         systemProperty("fai.pdfium.dir", dir.get().asFile.absolutePath)
-        // On a machine that builds the bridge the render tests must not pass by finding no library.
+        // On a machine that builds the bridge the render and corpus tests must not pass by finding no library.
         systemProperty("fai.pdfium.required", "true")
     }
 }
