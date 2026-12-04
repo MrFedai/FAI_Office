@@ -105,17 +105,33 @@ internal class NativeForm(
         if (field.state() == want) return null
         val chosen = want.selected.indices.filter { want.selected[it] }.toSet()
         return when (field.type) {
-            PdfFieldType.Text -> write(page, field.id, want.value)
-            PdfFieldType.ComboBox ->
+            PdfFieldType.Text -> {
+                write(page, field.id, want.value)
+            }
+
+            PdfFieldType.ComboBox -> {
                 when {
                     chosen.isNotEmpty() -> select(page, field, chosen)
                     field.editable -> write(page, field.id, want.value)
                     else -> null
                 }
-            PdfFieldType.ListBox -> select(page, field, chosen)
-            PdfFieldType.CheckBox -> click(page, field.id)
-            PdfFieldType.RadioButton -> if (want.checked && !field.checked) click(page, field.id) else null
-            else -> null
+            }
+
+            PdfFieldType.ListBox -> {
+                select(page, field, chosen)
+            }
+
+            PdfFieldType.CheckBox -> {
+                click(page, field.id)
+            }
+
+            PdfFieldType.RadioButton -> {
+                if (want.checked && !field.checked) click(page, field.id) else null
+            }
+
+            else -> {
+                null
+            }
         }
     }
 
@@ -162,11 +178,22 @@ internal class NativeForm(
         ) = error(PdfiumNative.formSelectOption(handle, page, index, option, selected))
 
         return when {
-            indices.any { it !in 0 until count } -> PdfError.InvalidArgument("option outside 0 until $count")
-            field.type == PdfFieldType.ComboBox ->
+            indices.any { it !in 0 until count } -> {
+                PdfError.InvalidArgument("option outside 0 until $count")
+            }
+
+            field.type == PdfFieldType.ComboBox -> {
                 if (indices.size == 1) choose(indices.first(), true) else PdfError.InvalidArgument("one option")
-            field.type != PdfFieldType.ListBox -> PdfError.InvalidArgument("${field.name} has no options")
-            !field.multiSelect && indices.size > 1 -> PdfError.InvalidArgument("${field.name} takes one option")
+            }
+
+            field.type != PdfFieldType.ListBox -> {
+                PdfError.InvalidArgument("${field.name} has no options")
+            }
+
+            !field.multiSelect && indices.size > 1 -> {
+                PdfError.InvalidArgument("${field.name} takes one option")
+            }
+
             else -> {
                 // Clear first, so a single-choice list never holds two.
                 val clear = field.options.indices.filter { field.options[it].selected && it !in indices }

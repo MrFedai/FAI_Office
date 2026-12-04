@@ -133,6 +133,8 @@ abstract class PdfFormContract {
             val savable = doc as? PdfSavable ?: fail("not savable")
             val whole = savable.save(incremental = false).value("save")
             assertFalse(doc.form().changed, "saved values are the new baseline")
+            // Kept for the manual check in another PDF reader (P4.7 "Done when").
+            File("build/form-check").apply { mkdirs() }.resolve("form-fields-filled.pdf").writeBytes(whole.toByteArray())
             val reopened = engine.openBytes(whole.toByteArray()).value("reopen")
             assertFilled(reopened.form())
             assertFalse(reopened.form().changed)
