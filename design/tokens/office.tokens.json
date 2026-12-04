@@ -104,7 +104,8 @@
     "fileTint": 0.14,
     "pdfSelection": 0.28,
     "pdfMatch": 0.3,
-    "pdfMatchCurrent": 0.55
+    "pdfMatchCurrent": 0.55,
+    "pdfFormField": 0.12
   },
   "motion": {
     "hoverMs": 120,

@@ -251,4 +251,19 @@
     <string name="grid_split_every_invalid">Enter a number from 1 to %1$s.</string>
     <string name="grid_split_result">Makes %1$s new files; this document stays as it is.</string>
     <string name="grid_split_action">Split</string>
+    <!-- P4.7 form filling -->
+    <string name="form_reset">Reset form</string>
+    <string name="form_save_copy">Save a copy…</string>
+    <string name="form_save_title">Save a copy of the filled form</string>
+    <string name="form_name_filled">%1$s (filled)</string>
+    <string name="form_scripts">This form contains scripts. FAI Office does not run them, so the form does no calculations or checks of its own.</string>
+    <string name="form_required_title">Required fields are empty</string>
+    <string name="form_required_body">These fields must be filled in before the form is complete:</string>
+    <string name="form_required_save">Save anyway</string>
+    <string name="form_saved">Copy saved: %1$s</string>
+    <string name="form_save_failed">The copy could not be written. The open file did not change.</string>
+    <string name="form_no_saving">Copies cannot be saved here.</string>
+    <string name="form_field">Form field %1$s</string>
+    <string name="form_field_required">Form field %1$s, required</string>
+    <string name="form_options">Options of %1$s</string>
 </resources>

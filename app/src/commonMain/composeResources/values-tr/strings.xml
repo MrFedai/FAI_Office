@@ -251,4 +251,19 @@
     <string name="grid_split_every_invalid">1 ile %1$s arasında bir sayı girin.</string>
     <string name="grid_split_result">%1$s yeni dosya oluşur; bu belge olduğu gibi kalır.</string>
     <string name="grid_split_action">Böl</string>
+    <!-- P4.7 form doldurma -->
+    <string name="form_reset">Formu sıfırla</string>
+    <string name="form_save_copy">Kopya olarak kaydet…</string>
+    <string name="form_save_title">Doldurulmuş formun kopyasını kaydet</string>
+    <string name="form_name_filled">%1$s (doldurulmuş)</string>
+    <string name="form_scripts">Bu formda betikler var. FAI Office bunları çalıştırmaz; form kendi hesaplamalarını ve denetimlerini yapmaz.</string>
+    <string name="form_required_title">Zorunlu alanlar boş</string>
+    <string name="form_required_body">Formun tamamlanması için şu alanların doldurulması gerekir:</string>
+    <string name="form_required_save">Yine de kaydet</string>
+    <string name="form_saved">Kopya kaydedildi: %1$s</string>
+    <string name="form_save_failed">Kopya yazılamadı. Açık dosya değişmedi.</string>
+    <string name="form_no_saving">Burada kopya kaydedilemez.</string>
+    <string name="form_field">Form alanı %1$s</string>
+    <string name="form_field_required">Form alanı %1$s, zorunlu</string>
+    <string name="form_options">%1$s seçenekleri</string>
 </resources>

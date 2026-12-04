@@ -245,6 +245,7 @@ object FaiAlpha {
     const val PDF_SELECTION = 0.28f
     const val PDF_MATCH = 0.3f
     const val PDF_MATCH_CURRENT = 0.55f
+    const val PDF_FORM_FIELD = 0.12f
 }
 
 /** Durations and easing; reduced motion sets durations to 0. */

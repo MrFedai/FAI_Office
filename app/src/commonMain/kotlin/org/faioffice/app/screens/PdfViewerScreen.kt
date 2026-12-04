@@ -137,6 +137,8 @@ data class ViewerStart(
     val selection: PdfTextSelection? = null,
     // P4.9: the page grid open from the start, as given.
     val pageGrid: PageGridStart? = null,
+    // P4.7: a form field in edit, the required dialog, the script notice closed.
+    val form: FormStart? = null,
 )
 
 /** The [ViewerStart] of viewers below; null in the app. */
@@ -218,6 +220,7 @@ fun PdfViewerScreen(
     // Panels belong to the pages: none over a state card.
     val panel = ui.current?.takeIf { canvas != null }
     val text = rememberViewerText(ready, canvas, start)
+    val form = rememberPdfForm(view, ready, canvas, start?.form)
     val searching = text?.search?.isOpen == true
     // The canvas takes the focus again once a dialog or the search bar closes (page keys and zoom keys work at once).
     LaunchedEffect(canvas, dialog == null, searching) { if (dialog == null && !searching) focus.requestFocus() }
@@ -244,7 +247,8 @@ fun PdfViewerScreen(
     val onTap: (Offset) -> Unit = { point ->
         text?.selection?.clear()
         val hit = canvas?.pagePointAt(point)
-        if (canvas != null && hit != null) {
+        // P4.7: a form field under the tap takes it before a link.
+        if (form?.tap(hit) != true && canvas != null && hit != null) {
             scope.launch {
                 val links = canvas.document.links(hit.page).getOrNull() ?: return@launch
                 follow(links.at(hit)?.target(canvas.pageCount))
@@ -257,8 +261,9 @@ fun PdfViewerScreen(
                 canvas != null && dialog == null && viewerKey(event, canvas, ui, text, scope, clipboard)
             },
         ) {
-            ViewerBar(view, status, canvas, ui, text) { pageGrid.value = true }
+            ViewerBar(view, status, canvas, ui, text, rememberFormMenu(form)) { pageGrid.value = true }
             if (ready?.formType == PdfFormType.XfaWithFallback) ReadOnlyNotice(layout)
+            if (form != null) PdfFormNotices(layout, form)
             if (text != null && searching && phone) {
                 PdfSearchBar(layout, text.search, { canvas?.currentPage ?: 0 }, text.search::close)
             }
@@ -280,6 +285,7 @@ fun PdfViewerScreen(
                             text?.selection,
                             text?.search,
                         )
+                        if (form != null) PdfFormOverlay(layout, navigator, form, canvas)
                         if (text != null) ViewerTextOverlays(layout, text, canvas)
                         if (panel != null && phone) {
                             PanelOf(view, canvas, panel, outline, ui, goTo, follow, Modifier.fillMaxSize())
@@ -317,6 +323,7 @@ fun PdfViewerScreen(
                 }
             }
         }
+        if (form != null) PdfFormDialogs(layout, navigator, form)
         // P4.9: the page grid over the viewer (the canvas below keeps its tile cache for the thumbnails).
         if (pageGrid.value && canvas != null && ready != null) {
             PdfPageGridScreen(view, canvas, ready, { pageGrid.value = false }, start?.pageGrid)
@@ -454,6 +461,7 @@ private fun ViewerBar(
     canvas: PdfViewerState?,
     ui: ViewerUi,
     text: ViewerText?,
+    formMenu: List<MenuItem>,
     editPages: () -> Unit,
 ) {
     val colors = FaiTheme.colors
@@ -471,6 +479,8 @@ private fun ViewerBar(
                 add(MenuItem(docInfo, FaiIcons.fileText) { ui.dialog.value = ViewerDialog.DocumentInfo })
             }
             add(MenuItem(info, FaiIcons.info) { view.navigator.showInfo() })
+            // P4.7: Reset form, Save a copy… (a fillable form only).
+            addAll(formMenu)
             // P4.9: page operations, merge and split.
             if (status is PdfViewStatus.Ready && canvas != null) add(MenuItem(gridOpen, FaiIcons.layoutGrid, editPages))
         }

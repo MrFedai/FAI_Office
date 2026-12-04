@@ -443,6 +443,47 @@ inserting files); engine `PdfEditor.compose` (engines/pdf). One token added: `pd
   file); Android: a create-document dialog per file (backing out deletes the empty ones already made).
 - **Names:** "Save as new PDF" proposes "file (edited).pdf", extract "file (pages).pdf", split "file-1.pdf" ….
 
+### PDF form filling (P4.7, proposed)
+
+Code: `screens/PdfFormFields.kt` (overlay, editors, notices, required dialog), `pdf/PdfFormState.kt` (state),
+`pdf/PdfFormSave.kt` (Save a copy until P4.6); engine `PdfFormFilling` (engines/pdf `PdfForms.kt`) over PDFium's form
+layer, which writes each field's appearance anew after a change, so the page itself shows the value. One token
+added: the opacity `pdfFormField` 0.12.
+
+- **When:** an AcroForm the engine fills; an XFA form with page fallback keeps the read-only notice of P4.4a, an
+  XFA-only form the unsupported state. No mode switch: the form is filled in view mode (a field is the explicit
+  action, section 7).
+- **Fields on the page:** every fillable field of the visible pages is tinted `primary` at `pdfFormField`; read-only
+  fields are not. The field in edit has a `primary` line (two hairlines); while the required warning is up, empty
+  required fields have a `neg` line. Fields are read out as "Form field name" ("…, required").
+- **Tap / click:** a check box toggles and a radio button is chosen at once (the others of its group clear); a text
+  field opens its editor; a combo or list box opens its options. A tap beside the fields ends the edit, then links
+  work as before. Tab / Shift+Tab move through the fillable fields in tab order (pages in order, each page's
+  annotation order; read-only ones passed over, wrapping round); Space / Enter change a button reached with Tab; Esc
+  and back leave the field (Esc drops the text typed).
+- **Text editor:** over the field, at least `sideNav` wide and the control height (three for a multi-line field),
+  kept inside the canvas: `input` fill, `primary` line, radius `control`, `body` text. The maximum length and one line
+  hold while typing (a password field masks). The text is written when the edit ends: another field, Tab, Enter on
+  one line, a tap elsewhere.
+- **Options:** a floating `surface` card under the field (above it when the canvas has no room), `border2` line,
+  shadow 8, radius `card`, at least `sideNav` wide and at most `dialogNarrow`, up to six rows at the control height
+  (then it scrolls): a `check` sign in `primary` before the chosen ones, label `button` `text`, hover `surface2`. A
+  combo box closes on a choice; a list box stays open and takes several when it allows them.
+- **Scripts:** a form with JavaScript (field or document actions) shows once, under the bar like the read-only
+  notice: `info` sign and "This form contains scripts. FAI Office does not run them, so the form does no calculations
+  or checks of its own." (`small`, `text2`), ✕ hides it for this file. Scripts never run (no JavaScript engine).
+- **More menu:** Reset form (`undo-2`: every field back as opened or last saved) and Save a copy… (`save`), for a
+  fillable form. Save a copy writes the filled document as a new file through safe save and the page grid's save
+  dialog (named "file (filled).pdf"); the open file never changes here (saving in place, and asking on close, are the
+  save flow of P4.6). The result shows in a strip under the bar (`circle-check` `pos` "Copy saved: name", `neg` /
+  `warn` when it failed or cannot be done here).
+- **Required fields:** Save a copy with required fields empty asks first (dialog frame of P4.4b): "Required fields are
+  empty", the sentence (`text2`), the names on `surface2` with a `circle-alert` in `neg`, Cancel and Save anyway
+  (primary, `save`). The fields stay outlined in `neg` until they are filled.
+- **Screenshots** (`PdfFormShotTest`): `<theme>_<size>_pdf_form_<scene>_<lang>.png`, both themes, `en` and `tr`,
+  390x844 and 1920x950: `text` (filled form, notes in edit), `choice` (combo box open), `scripts`, `required` — 32
+  shots.
+
 ## 7. Document view vs edit mode (touch)
 
 - Documents open in **view mode** (spec 10): full-width page, top bar with title, a small toolbar (search, zoom,

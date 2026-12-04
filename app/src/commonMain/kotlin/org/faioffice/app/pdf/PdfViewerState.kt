@@ -582,6 +582,18 @@ class PdfViewerState(
         scrollY = scrollY.coerceIn(0f, max(0f, layout.contentHeight(scale) - viewportHeight))
     }
 
+    /**
+     * P4.7: what [pages] show changed (a form field was filled in): their images leave the cache, renders still
+     * running are dropped (they may show the old value), and the visible ones are asked for again.
+     */
+    fun redrawPages(pages: Set<Int>) {
+        if (pages.isEmpty()) return
+        loader.reset()
+        cache.keys().filter { it.source == 0 && it.page in pages }.forEach { cache.remove(it) }
+        tileVersion++
+        requestVisible()
+    }
+
     companion object {
         /**
          * MASTER_SPEC section 7: decoded page / tile cache at most 64 MB; per platform ([pdfCacheBytes]): the desktop
