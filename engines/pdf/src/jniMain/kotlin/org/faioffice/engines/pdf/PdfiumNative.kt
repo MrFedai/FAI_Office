@@ -12,7 +12,7 @@ package org.faioffice.engines.pdf
  */
 @Suppress("TooManyFunctions") // one function per bridge entry point
 internal object PdfiumNative {
-    const val ABI: Int = 6
+    const val ABI: Int = 7
 
     // FPDF_GetLastError() codes (fpdfview.h) and the bridge's own codes.
     const val ERR_UNKNOWN: Int = 1
@@ -282,6 +282,99 @@ internal object PdfiumNative {
     const val TEXT_VALUE: Int = 1
     const val TEXT_EXPORT: Int = 2
     const val TEXT_OPTION: Int = 3
+
+    // ---- Annotations (P4.6): by index in the page's /Annots ([annotCount]), PDF space. ----
+
+    /**
+     * Annotation [index] into `out[0..8]`: rect (left, bottom, right, top), colour (0xAARRGGBB or -1), border width
+     * (-1: none), quad count, ink stroke count, flags. Returns the FPDF_ANNOT_* subtype, -1 when there is none.
+     */
+    @JvmStatic external fun annotRead(
+        page: Long,
+        index: Int,
+        out: DoubleArray,
+    ): Int
+
+    /** Quad points, eight doubles per quad (x1 y1 x2 y2 x3 y3 x4 y4). */
+    @JvmStatic external fun annotQuads(
+        page: Long,
+        index: Int,
+    ): DoubleArray?
+
+    /** Ink strokes: per stroke its point count, then x and y of each point. */
+    @JvmStatic external fun annotInk(
+        page: Long,
+        index: Int,
+    ): DoubleArray?
+
+    /** Text entry [key] (UTF-8; "Contents", "T", or a name such as "Subtype") as UTF-16LE, null when empty. */
+    @JvmStatic external fun annotText(
+        page: Long,
+        index: Int,
+        key: ByteArray,
+    ): ByteArray?
+
+    /**
+     * Creates an annotation of FPDF_ANNOT_* [subtype] (rect left, bottom, right, top; colour; border [width] when
+     * above 0; [quads] for markup; ink strokes of `inkLengths[i]` points in [inkPoints]). Returns its index or -1.
+     */
+    @JvmStatic external fun annotCreate(
+        page: Long,
+        subtype: Int,
+        rect: DoubleArray,
+        argb: Int,
+        width: Double,
+        quads: DoubleArray?,
+        inkPoints: DoubleArray?,
+        inkLengths: IntArray?,
+    ): Int
+
+    /** Sets text entry [key] (UTF-8) to [value] (UTF-16LE). */
+    @JvmStatic external fun annotSetText(
+        page: Long,
+        index: Int,
+        key: ByteArray,
+        value: ByteArray,
+    ): Boolean
+
+    /** Sets the normal appearance stream (UTF-16LE of 7-bit content), or removes it with null (PDFium redraws it). */
+    @JvmStatic external fun annotSetAppearance(
+        page: Long,
+        index: Int,
+        stream: ByteArray?,
+    ): Boolean
+
+    /** New colour; with [regenerate] the appearance goes too and PDFium draws it again. */
+    @JvmStatic external fun annotSetColor(
+        page: Long,
+        index: Int,
+        argb: Int,
+        regenerate: Boolean,
+    ): Boolean
+
+    /** Moves rect, quads and ink strokes by ([dx], [dy]) in PDF space. */
+    @JvmStatic external fun annotMove(
+        page: Long,
+        index: Int,
+        dx: Double,
+        dy: Double,
+    ): Boolean
+
+    /** Removes the annotation and its popup; refuses widgets. */
+    @JvmStatic external fun annotRemove(
+        page: Long,
+        index: Int,
+    ): Boolean
+
+    /** New rect (left, bottom, right, top in PDF space). */
+    @JvmStatic external fun annotSetRect(
+        page: Long,
+        index: Int,
+        rect: DoubleArray,
+    ): Boolean
+
+    /** Writes the appearance streams of the page's annotations that have none. */
+    @JvmStatic external fun annotRefresh(page: Long)
 
     /** The typed error for bridge code [code]; [passwordGiven] tells a wrong password from a missing one. */
     fun error(

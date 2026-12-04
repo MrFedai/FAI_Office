@@ -390,6 +390,12 @@ class PdfViewerState(
             }.collect { requestVisible() }
         }
 
+    /**
+     * The document's [page] changed (P4.6: an annotation was added, moved, recoloured or deleted): its tiles and
+     * placeholder leave the cache and are rendered again.
+     */
+    fun invalidatePage(page: Int) = redrawPages(setOf(page))
+
     /** Stops all rendering and drops the cached images (the canvas left the screen). */
     fun dispose() {
         loader.reset()

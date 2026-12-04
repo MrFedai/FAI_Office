@@ -5,6 +5,7 @@ the office-specific parts are written here; everything else follows TEMEL. Where
 Status: approved by the owner (P2.4, 2026-11-18). File screen patterns (section 6, "File screens", P3.8,
 2026-11-22): approved by the owner (2026-11-22). PDF viewer patterns (section 6, "PDF viewer", P4.4a, and "PDF viewer panels and
 dialogs", P4.4b): proposed, waiting for the owner's approval. PDF search and selection (section 6, P4.5): proposed.
+PDF annotations and saving (section 6, P4.6): proposed.
 
 ## 1. Identity
 
@@ -443,12 +444,69 @@ inserting files); engine `PdfEditor.compose` (engines/pdf). One token added: `pd
   file); Android: a create-document dialog per file (backing out deletes the empty ones already made).
 - **Names:** "Save as new PDF" proposes "file (edited).pdf", extract "file (pages).pdf", split "file-1.pdf" ….
 
+### PDF annotations and saving (P4.6, proposed)
+
+Code: `screens/PdfAnnotationPanel.kt` (tool strip, gestures and drawing over the canvas, selected-annotation card,
+annotation panel, text dialog, save strip, unsaved-changes dialog), `pdf/PdfAnnotations.kt` (mode, tools, selection,
+engine calls), `pdf/PdfDocumentSave.kt` (unsaved state, Save, Save as copy, the closing question); engine
+`PdfAnnotating` and `PdfSavable` (engines/pdf). Tokens added: the annotation palette `annotYellow` `#FFD43B`,
+`annotGreen` `#51CF66`, `annotBlue` `#339AF0`, `annotRed` `#F03E3E`, `annotViolet` `#845EF7`, `annotBlack` `#212529`
+(the same in both themes: they are written into the document, not UI colours; never text).
+
+- **Entry:** an "Annotate" button in the viewer bar (Lucide `pen-line`, after "x / n", `primarySoft` while on) turns
+  annotation mode on and off (on a **phone** the file name keeps its room: "Annotate" is an entry of the more menu
+  instead); Back / Esc first unselects, then leaves the mode. The more menu gains **Save** (`save`,
+  while there are unsaved changes; Ctrl+S) and **Save as copy…** (`file-output`). A `warn` dot after the file name
+  (read out "Unsaved changes") shows that the document has changes not saved yet.
+- **Tool strip** under the viewer bar while annotating (`surface`, hairline below, padding as the bar): the tools as
+  icon buttons at the control height, the chosen one `primarySoft` — Select (`mouse-pointer-2`), Highlight
+  (`highlighter`), Underline, Strikeout, Pen (`pen-line`), Sticky note (`sticky-note`), Text box (`type`) — a vertical
+  hairline, the six palette colours (a circle of `icon` + 6 with a `border2` line; the chosen one a `primary` ring of
+  2; radio semantics, read out by colour name), with the pen also three widths (thin 1 pt, medium 2.5 pt, thick 5 pt,
+  a line of 1 / 2 / 4 dp). On a phone the colours and widths take a second row and both rows scroll sideways when
+  short of room; the panel button (`message-square-text`) and **Save**
+  (primary, `save`, disabled without unsaved changes) stay at the end. Under them one line (`small`, `text2`): the
+  tool's hint, or the last result with its sign (`circle-check` `pos` "Saved.", `circle-alert` `neg` for a failure,
+  `triangle-alert` `warn` for a locked file or no in-place save, with "Save a copy instead").
+- **Gestures:** Highlight / Underline / Strikeout mark the text selection of P4.5 (made as before: mouse drag, long
+  press and drag) the moment it is finished, then clear it; a selection made before choosing the tool is marked when
+  the tool is chosen and a new one is made. Pen: one pointer draws (the stroke follows in its colour and width), lifting
+  it adds one ink annotation; a second finger cancels the stroke and the page pinches as usual. Sticky note and Text
+  box: a tap / click asks for the text (dialog) and places it there. Select: a tap selects the topmost annotation under
+  it (4 pt slop), a drag that starts on the selected one moves it; any other gesture scrolls, zooms and selects text
+  as before. Links are not followed while annotating.
+- **Selected annotation:** a `primary` line around its box over `primarySoft`, following a drag; a floating card at
+  the top centre of the canvas (`surface`, `border2`, shadow 8, radius `card`): the palette (when it can be recoloured:
+  not for annotations of unknown kinds), Edit text (`type`, notes and text boxes), Delete (`trash-2`), ✕. Delete /
+  Backspace deletes it.
+- **Annotation panel** ("Annotations"): beside the canvas at its **end** on medium and wider layouts (`sideNav` wide,
+  `surface`, a vertical hairline), a full page over the canvas on a phone; header `cardTitle` with ✕. Page by page:
+  "Page n" (`numberSmall`, `muted`), rows at the control height with the kind's icon in the annotation's colour on a
+  `surface2` circle, the kind (`button`; unknown ones "Other (Subtype)") and its text (`small`, `text2`, two lines),
+  Delete at the end; hover `surface2`, the selected one `primarySoft`. A row scrolls to the annotation and selects it
+  (a phone closes the panel). Empty: "No annotations" with one sentence. Form fields, links and popups are not
+  annotations here (form filling is P4.7).
+- **Text dialog** (dialog frame of P4.4b): title = the tool, label "Text" (`small`, `muted`), a three-line field
+  (`input`, radius `control`, `primary` line), Cancel and Done (primary, disabled while empty).
+- **Saving (decision):** Save writes the open file through safe save (P3.3): an incremental update appended to the
+  original bytes where the engine writes one (what other applications wrote, unknown annotations included, stays byte
+  for byte, a signature keeps covering what it signed), the whole file otherwise; the saved file is then opened again
+  in place (page and zoom kept). Save as copy writes the same bytes to a new place the platform dialog picks ("name
+  (copy).pdf"); the open file and its unsaved state stay. A failed save leaves the file as it was (safe save) and says
+  so. One save flow for every change: annotations and filled form fields (P4.7) both mark the document changed and
+  are written by the same Save / Save as copy / closing question.
+- **Closing with unsaved changes:** back (arrow, system back, Esc) asks "Save the changes?" — "“name” has changes
+  that are not saved yet." — with Don’t save, Cancel and Save (primary); Save leaves once the file is saved. Panels,
+  dialogs and the mode close first.
+- **Memory:** annotation mode keeps the annotation records (boxes, points, short texts) of the pages it has read; no
+  images. Changed pages leave the one tile cache and are drawn again.
+
 ### PDF form filling (P4.7, proposed)
 
 Code: `screens/PdfFormFields.kt` (overlay, editors, notices, required dialog), `pdf/PdfFormState.kt` (state),
-`pdf/PdfFormSave.kt` (Save a copy until P4.6); engine `PdfFormFilling` (engines/pdf `PdfForms.kt`) over PDFium's form
-layer, which writes each field's appearance anew after a change, so the page itself shows the value. One token
-added: the opacity `pdfFormField` 0.12.
+`pdf/PdfFormSave.kt` (the form's step before the save flow of P4.6); engine `PdfFormFilling` (engines/pdf
+`PdfForms.kt`) over PDFium's form layer, which writes each field's appearance anew after a change, so the page itself
+shows the value. One token added: the opacity `pdfFormField` 0.12.
 
 - **When:** an AcroForm the engine fills; an XFA form with page fallback keeps the read-only notice of P4.4a, an
   XFA-only form the unsupported state. No mode switch: the form is filled in view mode (a field is the explicit
@@ -472,14 +530,13 @@ added: the opacity `pdfFormField` 0.12.
 - **Scripts:** a form with JavaScript (field or document actions) shows once, under the bar like the read-only
   notice: `info` sign and "This form contains scripts. FAI Office does not run them, so the form does no calculations
   or checks of its own." (`small`, `text2`), ✕ hides it for this file. Scripts never run (no JavaScript engine).
-- **More menu:** Reset form (`undo-2`: every field back as opened or last saved) and Save a copy… (`save`), for a
-  fillable form. Save a copy writes the filled document as a new file through safe save and the page grid's save
-  dialog (named "file (filled).pdf"); the open file never changes here (saving in place, and asking on close, are the
-  save flow of P4.6). The result shows in a strip under the bar (`circle-check` `pos` "Copy saved: name", `neg` /
-  `warn` when it failed or cannot be done here).
-- **Required fields:** Save a copy with required fields empty asks first (dialog frame of P4.4b): "Required fields are
+- **More menu:** Reset form (`undo-2`: every field back as opened or last saved), for a fillable form.
+- **Saving:** the save flow of P4.6 (one path): a filled field marks the document changed (the `warn` dot), and
+  Save, Save as copy… and the closing question write the filled fields with any annotations. Before each the field in
+  edit is written.
+- **Required fields:** a save with required fields empty asks first (dialog frame of P4.4b): "Required fields are
   empty", the sentence (`text2`), the names on `surface2` with a `circle-alert` in `neg`, Cancel and Save anyway
-  (primary, `save`). The fields stay outlined in `neg` until they are filled.
+  (primary, `save`: the save asked for goes on). The fields stay outlined in `neg` until they are filled.
 - **Screenshots** (`PdfFormShotTest`): `<theme>_<size>_pdf_form_<scene>_<lang>.png`, both themes, `en` and `tr`,
   390x844 and 1920x950: `text` (filled form, notes in edit), `choice` (combo box open), `scripts`, `required` — 32
   shots.
@@ -544,3 +601,9 @@ whose grey lines carry a Turkish manual's sentences (160 shots);
 Page grid shots (`PdfPageGridShotTest`, P4.9): `<theme>_<size>_pdf_grid_<scene>_<lang>.png`, both themes, `en` and
 `tr`, 390x844 and 1920x950, over the same 148-page manual: `pages` (three pages selected, one lifted by a drag),
 `merge` (three files with real-length Turkish names in the merge order dialog), `split` (ranges typed) — 24 shots.
+
+Annotation shots (`PdfAnnotationShotTest`, P4.6): `<theme>_<size>_pdf_annot_<scene>_<lang>.png`, both themes, `en`
+and `tr`, 390x844 and 1920x950, over the 148-page manual with a highlight, an underline, an ink drawing, a sticky
+note, a text box and an unknown annotation on its first page: `toolbar` (highlight chosen), `ink` (a stroke being
+drawn), `note` (the text of a new note), `panel` (the annotation list, one selected), `unsaved` (the closing
+question) — 40 shots.

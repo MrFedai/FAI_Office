@@ -19,6 +19,7 @@ internal class NativePdfDocument(
     override val pageCount: Int,
 ) : PdfDocument,
     PdfFormFilling,
+    PdfAnnotating,
     PdfSavable {
     /** Completed when the document closes; a document opened through a FileRef holds its file until then. */
     val closed = CompletableDeferred<Unit>()
@@ -151,7 +152,42 @@ internal class NativePdfDocument(
 
     override suspend fun trimMemory() = PdfiumEngineThread.run { PdfiumNative.trimMemory() }
 
-    // ---- Form filling (P4.7) and saving ----
+    // ---- Annotations (P4.6): NativeAnnotations does the work on the cached pages. ----
+
+    private val annotating = NativeAnnotations(this)
+
+    override suspend fun annotations(page: Int) = annotating.annotations(page)
+
+    override suspend fun addAnnotation(
+        page: Int,
+        draft: PdfAnnotationDraft,
+    ) = annotating.addAnnotation(page, draft)
+
+    override suspend fun moveAnnotation(
+        page: Int,
+        index: Int,
+        dx: Double,
+        dy: Double,
+    ) = annotating.moveAnnotation(page, index, dx, dy)
+
+    override suspend fun recolorAnnotation(
+        page: Int,
+        index: Int,
+        color: Int,
+    ) = annotating.recolorAnnotation(page, index, color)
+
+    override suspend fun setAnnotationText(
+        page: Int,
+        index: Int,
+        text: String,
+    ) = annotating.setAnnotationText(page, index, text)
+
+    override suspend fun removeAnnotation(
+        page: Int,
+        index: Int,
+    ) = annotating.removeAnnotation(page, index)
+
+    // ---- Form filling (P4.7) and saving (one path for annotations and filled fields) ----
 
     override suspend fun form(): PdfResult<PdfForm> = withForm(PdfResult.Success(PdfForm.EMPTY)) { it.read(formPages) }
 
@@ -248,7 +284,7 @@ internal class NativePdfDocument(
     }
 
     /** On the engine thread: [block] with the loaded page [index], or the error that prevented loading it. */
-    private suspend fun <T> withPage(
+    internal suspend fun <T> withPage(
         index: Int,
         block: (Long) -> PdfResult<T>,
     ): PdfResult<T> =
@@ -277,6 +313,14 @@ internal class NativePdfDocument(
     private fun release(page: Long) {
         form?.let { PdfiumNative.formPageClosing(it.handle, page) }
         PdfiumNative.closePage(page)
+    }
+
+    /** Engine thread: after an annotation change of a loaded [page] the form layer takes a fresh view of it. */
+    fun annotationsChanged(page: Long) {
+        form?.let {
+            PdfiumNative.formPageClosing(it.handle, page)
+            PdfiumNative.formPageLoaded(it.handle, page)
+        }
     }
 
     private fun render(
@@ -308,7 +352,7 @@ internal class NativePdfDocument(
     }
 
     @Suppress("MagicNumber") // the bridge's array layout, see PdfiumNative.pageGeometry
-    private fun geometry(page: Long): PageGeometry {
+    internal fun geometry(page: Long): PageGeometry {
         val g = DoubleArray(GEOMETRY_FIELDS)
         PdfiumNative.pageGeometry(page, g)
         return PageGeometry(g[0], g[1], g[2], g[3], g[4].toInt(), g[5], g[6])
@@ -379,6 +423,24 @@ internal class PageGeometry(
         val by = mapY(x1, y1)
         return doubleArrayOf(minOf(ax, bx), minOf(ay, by), maxOf(ax, bx), maxOf(ay, by))
     }
+
+    /** A point of the shown page in PDF space (the inverse of [rect]'s mapping): `[x, y]`. */
+    fun pdf(
+        x: Double,
+        y: Double,
+    ): DoubleArray =
+        when (quarterTurns) {
+            1 -> doubleArrayOf(y + left, x + bottom)
+            2 -> doubleArrayOf(right - x, y + bottom)
+            QUARTER_TURNS - 1 -> doubleArrayOf(right - y, top - x)
+            else -> doubleArrayOf(x + left, top - y)
+        }
+
+    /** A point in PDF space on the shown page: `[x, y]`. */
+    fun shown(
+        x: Double,
+        y: Double,
+    ): DoubleArray = doubleArrayOf(mapX(x, y), mapY(x, y))
 
     private fun mapX(
         x: Double,

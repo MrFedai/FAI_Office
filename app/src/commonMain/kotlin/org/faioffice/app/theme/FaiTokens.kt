@@ -46,6 +46,12 @@ class FaiColors(
     val fileArchive: Color,
     val fileConverter: Color,
     val fileImage: Color,
+    val annotYellow: Color,
+    val annotGreen: Color,
+    val annotBlue: Color,
+    val annotRed: Color,
+    val annotViolet: Color,
+    val annotBlack: Color,
 ) {
     /** File-type meaning colours by kind; always shown with the type's name or extension. */
     val fileTypes: Map<String, Color> =
@@ -136,6 +142,12 @@ object FaiPalette {
             fileArchive = Color(0xFFD6A65C),
             fileConverter = Color(0xFFA78BFA),
             fileImage = Color(0xFFE07FD0),
+            annotYellow = Color(0xFFFFD43B),
+            annotGreen = Color(0xFF51CF66),
+            annotBlue = Color(0xFF339AF0),
+            annotRed = Color(0xFFF03E3E),
+            annotViolet = Color(0xFF845EF7),
+            annotBlack = Color(0xFF212529),
         )
 
     val light =
@@ -166,6 +178,12 @@ object FaiPalette {
             fileArchive = Color(0xFF855A12),
             fileConverter = Color(0xFF6F4ACF),
             fileImage = Color(0xFF9C2C86),
+            annotYellow = Color(0xFFFFD43B),
+            annotGreen = Color(0xFF51CF66),
+            annotBlue = Color(0xFF339AF0),
+            annotRed = Color(0xFFF03E3E),
+            annotViolet = Color(0xFF845EF7),
+            annotBlack = Color(0xFF212529),
         )
 }
 

@@ -192,9 +192,25 @@ class PdfViewerModel(
                     return
                 }
                 document = opened
+                openedWith = password
                 status = ready(opened, password != null)
             }
         }
+    }
+
+    // The password the open document needed, for [reload] only (in memory while the document is open).
+    private var openedWith: String? = null
+
+    /**
+     * Opens the file again after a save (P4.6): the saved file takes the open document's place, with the password
+     * it was opened with, and the old document closes once the new one is there. Opening it can fail like the first
+     * time (the state then says why).
+     */
+    suspend fun reload() {
+        if (closed || document == null) return
+        val old = document
+        attempt(openedWith)
+        if (document !== old) old?.close()
     }
 
     private suspend fun ready(
@@ -216,5 +232,6 @@ class PdfViewerModel(
         closed = true
         document?.close()
         document = null
+        openedWith = null
     }
 }

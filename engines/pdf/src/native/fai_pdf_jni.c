@@ -34,7 +34,7 @@
 #include "fpdfview.h"
 
 /* Must equal PdfiumNative.ABI; raised whenever a signature below changes. */
-#define FAI_BRIDGE_ABI 6
+#define FAI_BRIDGE_ABI 7
 
 /* Codes beyond FPDF_ERR_* (fpdfview.h), mirrored in PdfiumNative. */
 #define FAI_ERR_OUT_OF_MEMORY 100
@@ -931,4 +931,364 @@ JNIEXPORT jint JNICALL FAI_JNI(formSelectOption)(JNIEnv *env, jclass cls, jlong 
     if (!FORM_ForceToKillFocus(h) && code == 0) code = FAI_ERR_FORM;
     FPDFPage_CloseAnnot(annot);
     return code;
+}
+
+/* ---- Annotations (P4.6) -------------------------------------------------------------------------------------- */
+
+/*
+ * Annotations are addressed by their index in the page's /Annots array, valid until the annotations of that page
+ * change (Kotlin reads the list again after every change; annotCount is in the form section above). Coordinates are
+ * in PDF space; Kotlin maps them to the shown page. Form fields (widgets) belong to form filling (P4.7) and are never
+ * changed here.
+ */
+
+/* NUL-terminated UTF-16LE copy of a Java byte array (FPDF_WIDESTRING); NULL for a null array or no memory. */
+static unsigned short *wide_string(JNIEnv *env, jbyteArray bytes) {
+    if (bytes == NULL) return NULL;
+    jsize n = (*env)->GetArrayLength(env, bytes);
+    unsigned short *s = calloc((size_t)n / 2 + 1, sizeof(unsigned short));
+    if (s == NULL) return NULL;
+    (*env)->GetByteArrayRegion(env, bytes, 0, (n / 2) * 2, (jbyte *)s);
+    return s;
+}
+
+/*
+ * Renders the page into one pixel with annotations: PDFium then writes the appearance stream of every annotation that
+ * has none (new or recoloured ones), so a saved file shows them in any reader.
+ */
+static void refresh_appearances(FPDF_PAGE page) {
+    FPDF_BITMAP bitmap = FPDFBitmap_Create(1, 1, 0);
+    if (bitmap == NULL) return;
+    FPDF_RenderPageBitmap(bitmap, page, 0, 0, 1, 1, 0, FPDF_ANNOT);
+    FPDFBitmap_Destroy(bitmap);
+}
+
+/* 0xAARRGGBB of an annotation's colour; -1 when it has none. */
+static double annot_color(FPDF_ANNOTATION annot) {
+    unsigned int r = 0, g = 0, b = 0, a = 0;
+    if (!FPDFAnnot_GetColor(annot, FPDFANNOT_COLORTYPE_Color, &r, &g, &b, &a)) return -1;
+    return (double)(((uint32_t)(a & 0xFF) << 24) | ((r & 0xFF) << 16) | ((g & 0xFF) << 8) | (b & 0xFF));
+}
+
+static int set_color(FPDF_ANNOTATION annot, jint argb) {
+    uint32_t c = (uint32_t)argb;
+    return FPDFAnnot_SetColor(annot, FPDFANNOT_COLORTYPE_Color, (c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF,
+                              (c >> 24) & 0xFF);
+}
+
+
+/*
+ * One annotation into out[0..8]: rect (left, bottom, right, top), colour (0xAARRGGBB or -1), border width (-1 when
+ * the annotation has no /Border), quad count, ink stroke count, flags. Returns the FPDF_ANNOT_* subtype, -1 when the
+ * index holds no annotation.
+ */
+JNIEXPORT jint JNICALL FAI_JNI(annotRead)(JNIEnv *env, jclass cls, jlong page, jint index, jdoubleArray out) {
+    (void)cls;
+    FPDF_ANNOTATION annot = FPDFPage_GetAnnot(page_of(page), index);
+    if (annot == NULL) return -1;
+    double v[9] = {0, 0, 0, 0, -1, -1, 0, 0, 0};
+    FS_RECTF rect;
+    if (FPDFAnnot_GetRect(annot, &rect)) v[0] = rect.left, v[1] = rect.bottom, v[2] = rect.right, v[3] = rect.top;
+    int subtype = FPDFAnnot_GetSubtype(annot);
+    if (subtype != FPDF_ANNOT_WIDGET && subtype != FPDF_ANNOT_LINK) {
+        float h = 0, vr = 0, w = 0;
+        v[4] = annot_color(annot);
+        if (FPDFAnnot_HasKey(annot, "Border") && FPDFAnnot_GetBorder(annot, &h, &vr, &w)) v[5] = w;
+        v[6] = (double)FPDFAnnot_CountAttachmentPoints(annot);
+        v[7] = subtype == FPDF_ANNOT_INK ? (double)FPDFAnnot_GetInkListCount(annot) : 0;
+    }
+    v[8] = FPDFAnnot_GetFlags(annot);
+    FPDFPage_CloseAnnot(annot);
+    (*env)->SetDoubleArrayRegion(env, out, 0, 9, v);
+    return subtype;
+}
+
+/* Quad points of a markup annotation, eight doubles per quad (x1 y1 x2 y2 x3 y3 x4 y4); NULL on failure. */
+JNIEXPORT jdoubleArray JNICALL FAI_JNI(annotQuads)(JNIEnv *env, jclass cls, jlong page, jint index) {
+    (void)cls;
+    FPDF_ANNOTATION annot = FPDFPage_GetAnnot(page_of(page), index);
+    if (annot == NULL) return NULL;
+    size_t n = FPDFAnnot_CountAttachmentPoints(annot);
+    jdoubleArray out = NULL;
+    double *v = malloc((n * 8 + 1) * sizeof(double));
+    if (v != NULL) {
+        size_t k = 0;
+        for (size_t i = 0; i < n; i++) {
+            FS_QUADPOINTSF q;
+            if (!FPDFAnnot_GetAttachmentPoints(annot, i, &q)) continue;
+            double quad[8] = {q.x1, q.y1, q.x2, q.y2, q.x3, q.y3, q.x4, q.y4};
+            memcpy(v + k * 8, quad, sizeof quad);
+            k++;
+        }
+        out = (*env)->NewDoubleArray(env, (jsize)(k * 8));
+        if (out != NULL) (*env)->SetDoubleArrayRegion(env, out, 0, (jsize)(k * 8), v);
+        free(v);
+    }
+    FPDFPage_CloseAnnot(annot);
+    return out;
+}
+
+/* Ink strokes: for each stroke its point count, then x and y of every point. NULL on failure. */
+JNIEXPORT jdoubleArray JNICALL FAI_JNI(annotInk)(JNIEnv *env, jclass cls, jlong page, jint index) {
+    (void)cls;
+    FPDF_ANNOTATION annot = FPDFPage_GetAnnot(page_of(page), index);
+    if (annot == NULL) return NULL;
+    unsigned long strokes = FPDFAnnot_GetInkListCount(annot);
+    size_t total = 0;
+    for (unsigned long s = 0; s < strokes; s++) total += 1 + 2 * (size_t)FPDFAnnot_GetInkListPath(annot, s, NULL, 0);
+    jdoubleArray out = NULL;
+    double *v = malloc((total + 1) * sizeof(double));
+    FS_POINTF *points = NULL;
+    if (v != NULL) {
+        size_t k = 0;
+        for (unsigned long s = 0; s < strokes; s++) {
+            unsigned long n = FPDFAnnot_GetInkListPath(annot, s, NULL, 0);
+            FS_POINTF *grown = realloc(points, (n + 1) * sizeof(FS_POINTF));
+            if (grown == NULL) break;
+            points = grown;
+            n = FPDFAnnot_GetInkListPath(annot, s, points, n);
+            if (k + 1 + 2 * (size_t)n > total) break;
+            v[k++] = (double)n;
+            for (unsigned long i = 0; i < n; i++) v[k++] = points[i].x, v[k++] = points[i].y;
+        }
+        out = (*env)->NewDoubleArray(env, (jsize)k);
+        if (out != NULL) (*env)->SetDoubleArrayRegion(env, out, 0, (jsize)k, v);
+    }
+    free(points);
+    free(v);
+    FPDFPage_CloseAnnot(annot);
+    return out;
+}
+
+/* A text entry (key in UTF-8, such as "Contents" or "T"; a name such as "Subtype" too) as UTF-16LE; NULL if empty. */
+JNIEXPORT jbyteArray JNICALL FAI_JNI(annotText)(JNIEnv *env, jclass cls, jlong page, jint index, jbyteArray key) {
+    (void)cls;
+    char *k = c_string(env, key);
+    FPDF_ANNOTATION annot = k == NULL ? NULL : FPDFPage_GetAnnot(page_of(page), index);
+    jbyteArray out = NULL;
+    if (annot != NULL) {
+        unsigned long n = FPDFAnnot_GetStringValue(annot, k, NULL, 0);
+        if (n > 2) {
+            void *buf = malloc(n);
+            if (buf != NULL) {
+                FPDFAnnot_GetStringValue(annot, k, buf, n);
+                out = java_bytes(env, buf, n - 2);
+                free(buf);
+            }
+        }
+        FPDFPage_CloseAnnot(annot);
+    }
+    free(k);
+    return out;
+}
+
+/* Copies the strokes of an ink request (lengths[i] points each, x and y in xy) into the annotation. */
+static int add_strokes(JNIEnv *env, FPDF_ANNOTATION annot, jdoubleArray ink_points, jintArray ink_lengths) {
+    jsize strokes = (*env)->GetArrayLength(env, ink_lengths);
+    jsize values = (*env)->GetArrayLength(env, ink_points);
+    jint *lengths = malloc(((size_t)strokes + 1) * sizeof(jint));
+    double *xy = malloc(((size_t)values + 1) * sizeof(double));
+    FS_POINTF *points = malloc(((size_t)values / 2 + 1) * sizeof(FS_POINTF));
+    int ok = lengths != NULL && xy != NULL && points != NULL;
+    if (ok) {
+        (*env)->GetIntArrayRegion(env, ink_lengths, 0, strokes, lengths);
+        (*env)->GetDoubleArrayRegion(env, ink_points, 0, values, xy);
+    }
+    jsize at = 0;
+    for (jsize s = 0; s < strokes && ok; s++) {
+        jint n = lengths[s];
+        ok = n > 0 && at + 2 * n <= values;
+        for (jint i = 0; i < n && ok; i++) points[i].x = (float)xy[at + 2 * i], points[i].y = (float)xy[at + 2 * i + 1];
+        if (ok) ok = FPDFAnnot_AddInkStroke(annot, points, (size_t)n) >= 0;
+        at += 2 * n;
+    }
+    free(lengths);
+    free(xy);
+    free(points);
+    return ok;
+}
+
+/*
+ * Creates an annotation of FPDF_ANNOT_* subtype at the end of the page's /Annots: rect (left, bottom, right, top),
+ * colour argb, border width (ink thickness; <= 0 leaves none), quads (eight doubles each; markup) or ink strokes
+ * (ink_lengths[i] points each, x and y in ink_points). It prints (flag 4). Returns its index, or -1 with nothing
+ * left behind.
+ */
+JNIEXPORT jint JNICALL FAI_JNI(annotCreate)(JNIEnv *env, jclass cls, jlong page, jint subtype, jdoubleArray rect,
+                                            jint argb, jdouble width, jdoubleArray quads, jdoubleArray ink_points,
+                                            jintArray ink_lengths) {
+    (void)cls;
+    FPDF_PAGE p = page_of(page);
+    if ((*env)->GetArrayLength(env, rect) != 4) return -1;
+    double r[4];
+    (*env)->GetDoubleArrayRegion(env, rect, 0, 4, r);
+    FPDF_ANNOTATION annot = FPDFPage_CreateAnnot(p, subtype);
+    if (annot == NULL) return -1;
+    FS_RECTF box = {(float)r[0], (float)r[3], (float)r[2], (float)r[1]};
+    /* argb 0: no /C (free text keeps its text colour in /DA, and /C would paint a background). */
+    int ok = FPDFAnnot_SetRect(annot, &box) && (argb == 0 || set_color(annot, argb)) &&
+             FPDFAnnot_SetFlags(annot, FPDF_ANNOT_FLAG_PRINT);
+    if (ok && width > 0) ok = FPDFAnnot_SetBorder(annot, 0, 0, (float)width);
+    if (ok && quads != NULL) {
+        jsize n = (*env)->GetArrayLength(env, quads) / 8;
+        for (jsize i = 0; i < n && ok; i++) {
+            double q[8];
+            (*env)->GetDoubleArrayRegion(env, quads, i * 8, 8, q);
+            FS_QUADPOINTSF quad = {(float)q[0], (float)q[1], (float)q[2], (float)q[3],
+                                   (float)q[4], (float)q[5], (float)q[6], (float)q[7]};
+            ok = FPDFAnnot_AppendAttachmentPoints(annot, &quad);
+        }
+    }
+    if (ok && ink_points != NULL && ink_lengths != NULL) ok = add_strokes(env, annot, ink_points, ink_lengths);
+    int index = ok ? FPDFPage_GetAnnotIndex(p, annot) : -1;
+    FPDFPage_CloseAnnot(annot);
+    if (index < 0) {
+        int last = FPDFPage_GetAnnotCount(p) - 1;
+        if (last >= 0) FPDFPage_RemoveAnnot(p, last);
+        return -1;
+    }
+    return index;
+}
+
+/* Sets a text entry (key UTF-8, value UTF-16LE) such as "Contents", "T" or "DA". */
+JNIEXPORT jboolean JNICALL FAI_JNI(annotSetText)(JNIEnv *env, jclass cls, jlong page, jint index, jbyteArray key,
+                                                 jbyteArray value) {
+    (void)cls;
+    char *k = c_string(env, key);
+    unsigned short *v = wide_string(env, value);
+    FPDF_ANNOTATION annot = k == NULL || v == NULL ? NULL : FPDFPage_GetAnnot(page_of(page), index);
+    jboolean ok = JNI_FALSE;
+    if (annot != NULL) {
+        ok = FPDFAnnot_SetStringValue(annot, k, v) ? JNI_TRUE : JNI_FALSE;
+        FPDFPage_CloseAnnot(annot);
+    }
+    free(k);
+    free(v);
+    return ok;
+}
+
+/*
+ * Sets the normal appearance stream (UTF-16LE of a 7-bit content stream; its /BBox is the annotation's rect), or
+ * with a null stream removes the appearance so PDFium draws a new one from the annotation's entries.
+ */
+JNIEXPORT jboolean JNICALL FAI_JNI(annotSetAppearance)(JNIEnv *env, jclass cls, jlong page, jint index,
+                                                       jbyteArray stream) {
+    (void)cls;
+    unsigned short *v = wide_string(env, stream);
+    FPDF_ANNOTATION annot = stream != NULL && v == NULL ? NULL : FPDFPage_GetAnnot(page_of(page), index);
+    jboolean ok = JNI_FALSE;
+    if (annot != NULL) {
+        ok = FPDFAnnot_SetAP(annot, FPDF_ANNOT_APPEARANCEMODE_NORMAL, v) ? JNI_TRUE : JNI_FALSE;
+        FPDFPage_CloseAnnot(annot);
+    }
+    free(v);
+    return ok;
+}
+
+/* New colour; with regenerate the appearance goes too, so PDFium draws it again in that colour. */
+JNIEXPORT jboolean JNICALL FAI_JNI(annotSetColor)(JNIEnv *env, jclass cls, jlong page, jint index, jint argb,
+                                                  jboolean regenerate) {
+    (void)env, (void)cls;
+    FPDF_ANNOTATION annot = FPDFPage_GetAnnot(page_of(page), index);
+    if (annot == NULL) return JNI_FALSE;
+    if (regenerate) FPDFAnnot_SetAP(annot, FPDF_ANNOT_APPEARANCEMODE_NORMAL, NULL);
+    jboolean ok = set_color(annot, argb) ? JNI_TRUE : JNI_FALSE;
+    FPDFPage_CloseAnnot(annot);
+    return ok;
+}
+
+/* Rewrites the ink strokes of an annotation moved by (x, y): removing the ink list is the only way to change one. */
+static int move_strokes(FPDF_ANNOTATION annot, float x, float y) {
+    unsigned long strokes = FPDFAnnot_GetInkListCount(annot);
+    if (strokes == 0) return 1;
+    FS_POINTF **paths = calloc(strokes, sizeof(FS_POINTF *));
+    unsigned long *counts = calloc(strokes, sizeof(unsigned long));
+    int ok = paths != NULL && counts != NULL;
+    for (unsigned long s = 0; s < strokes && ok; s++) {
+        counts[s] = FPDFAnnot_GetInkListPath(annot, s, NULL, 0);
+        paths[s] = malloc((counts[s] + 1) * sizeof(FS_POINTF));
+        ok = paths[s] != NULL;
+        if (ok) FPDFAnnot_GetInkListPath(annot, s, paths[s], counts[s]);
+    }
+    if (ok) ok = FPDFAnnot_RemoveInkList(annot);
+    for (unsigned long s = 0; s < strokes && ok; s++) {
+        for (unsigned long i = 0; i < counts[s]; i++) paths[s][i].x += x, paths[s][i].y += y;
+        ok = counts[s] == 0 || FPDFAnnot_AddInkStroke(annot, paths[s], counts[s]) >= 0;
+    }
+    for (unsigned long s = 0; paths != NULL && s < strokes; s++) free(paths[s]);
+    free(paths);
+    free(counts);
+    return ok;
+}
+
+/* Moves an annotation by (dx, dy) in PDF space: its rect, quad points and ink strokes; the appearance follows the
+ * rect. */
+JNIEXPORT jboolean JNICALL FAI_JNI(annotMove)(JNIEnv *env, jclass cls, jlong page, jint index, jdouble dx,
+                                              jdouble dy) {
+    (void)env, (void)cls;
+    FPDF_ANNOTATION annot = FPDFPage_GetAnnot(page_of(page), index);
+    if (annot == NULL) return JNI_FALSE;
+    float x = (float)dx, y = (float)dy;
+    FS_RECTF rect;
+    int ok = FPDFAnnot_GetRect(annot, &rect);
+    if (ok) {
+        rect.left += x, rect.right += x, rect.top += y, rect.bottom += y;
+        ok = FPDFAnnot_SetRect(annot, &rect);
+    }
+    size_t quads = FPDFAnnot_CountAttachmentPoints(annot);
+    for (size_t i = 0; i < quads && ok; i++) {
+        FS_QUADPOINTSF q;
+        ok = FPDFAnnot_GetAttachmentPoints(annot, i, &q);
+        if (!ok) break;
+        q.x1 += x, q.x2 += x, q.x3 += x, q.x4 += x;
+        q.y1 += y, q.y2 += y, q.y3 += y, q.y4 += y;
+        ok = FPDFAnnot_SetAttachmentPoints(annot, i, &q);
+    }
+    if (ok && FPDFAnnot_GetSubtype(annot) == FPDF_ANNOT_INK) ok = move_strokes(annot, x, y);
+    FPDFPage_CloseAnnot(annot);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+/* Removes an annotation and the popup it owns (a note's); widgets are refused. */
+JNIEXPORT jboolean JNICALL FAI_JNI(annotRemove)(JNIEnv *env, jclass cls, jlong page, jint index) {
+    (void)env, (void)cls;
+    FPDF_PAGE p = page_of(page);
+    FPDF_ANNOTATION annot = FPDFPage_GetAnnot(p, index);
+    if (annot == NULL) return JNI_FALSE;
+    if (FPDFAnnot_GetSubtype(annot) == FPDF_ANNOT_WIDGET) {
+        FPDFPage_CloseAnnot(annot);
+        return JNI_FALSE;
+    }
+    int popup_index = -1;
+    FPDF_ANNOTATION popup = FPDFAnnot_GetLinkedAnnot(annot, "Popup");
+    if (popup != NULL) {
+        popup_index = FPDFPage_GetAnnotIndex(p, popup);
+        FPDFPage_CloseAnnot(popup);
+    }
+    FPDFPage_CloseAnnot(annot);
+    /* The later index first, so the earlier one still names its annotation. */
+    if (popup_index > index) FPDFPage_RemoveAnnot(p, popup_index);
+    jboolean ok = FPDFPage_RemoveAnnot(p, index) ? JNI_TRUE : JNI_FALSE;
+    if (ok && popup_index >= 0 && popup_index < index) FPDFPage_RemoveAnnot(p, popup_index);
+    return ok;
+}
+
+/* New rect (left, bottom, right, top in PDF space), for free text that grew or shrank with its text. */
+JNIEXPORT jboolean JNICALL FAI_JNI(annotSetRect)(JNIEnv *env, jclass cls, jlong page, jint index, jdoubleArray rect) {
+    (void)cls;
+    if ((*env)->GetArrayLength(env, rect) != 4) return JNI_FALSE;
+    double r[4];
+    (*env)->GetDoubleArrayRegion(env, rect, 0, 4, r);
+    FPDF_ANNOTATION annot = FPDFPage_GetAnnot(page_of(page), index);
+    if (annot == NULL) return JNI_FALSE;
+    FS_RECTF box = {(float)r[0], (float)r[3], (float)r[2], (float)r[1]};
+    jboolean ok = FPDFAnnot_SetRect(annot, &box) ? JNI_TRUE : JNI_FALSE;
+    FPDFPage_CloseAnnot(annot);
+    return ok;
+}
+
+/* Draws the appearance streams of a page's new or changed annotations (see refresh_appearances). */
+JNIEXPORT void JNICALL FAI_JNI(annotRefresh)(JNIEnv *env, jclass cls, jlong page) {
+    (void)env, (void)cls;
+    refresh_appearances(page_of(page));
 }

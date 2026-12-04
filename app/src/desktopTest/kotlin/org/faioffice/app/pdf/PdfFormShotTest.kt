@@ -38,7 +38,7 @@ import kotlin.test.assertTrue
  * Form filling screenshots (P4.7) into build/bakis/ as <theme>_<size>_pdf_form_<scene>_<lang>.png, both themes, `en`
  * and `tr`, 390x844 and 1920x950, over [FakeFormDocument] (the corpus form's layout): `text` (a filled form, check
  * box and radio chosen, the notes field in edit), `choice` (the city combo box open), `scripts` (the notice of a form
- * with JavaScript) and `required` (Save a copy with the required name empty: the dialog and the outlined field).
+ * with JavaScript) and `required` (a save with the required name empty: the dialog and the outlined field).
  */
 class PdfFormShotTest {
     private val outDir = File(System.getProperty("bakis.dir") ?: "build/bakis")

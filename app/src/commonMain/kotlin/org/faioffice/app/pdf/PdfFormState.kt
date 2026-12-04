@@ -127,11 +127,12 @@ class PdfFormState(
         return apply { filling.resetForm() }
     }
 
-    /** Writes the focused text field's draft when it changed. */
-    fun commit() {
-        val field = focusedField ?: return
+    /** Writes the focused text field's draft when it changed; the write's job, null when there is nothing to write. */
+    fun commit(): Job? {
+        val field = focusedField ?: return null
         val text = draft
-        if (field.type == PdfFieldType.Text && text != field.value) apply { filling.setText(field.id, text) }
+        if (field.type != PdfFieldType.Text || text == field.value) return null
+        return apply { filling.setText(field.id, text) }
     }
 
     /** Waits for every change asked for so far (before saving). */

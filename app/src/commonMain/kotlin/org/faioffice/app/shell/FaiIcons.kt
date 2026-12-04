@@ -329,6 +329,55 @@ object FaiIcons {
 
     val check: ImageVector by lazy { lucide("check", "M20 6 9 17l-5-5") }
 
+    // P4.6 annotation tools.
+    val highlighter: ImageVector by lazy {
+        lucide("highlighter", "m9 11-6 6v3h9l3-3", "m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4")
+    }
+
+    val underline: ImageVector by lazy { lucide("underline", "M6 4v6a6 6 0 0 0 12 0V4", "M4 20h16") }
+
+    val strikethrough: ImageVector by lazy {
+        lucide("strikethrough", "M16 4H9a3 3 0 0 0-2.83 4", "M14 12a4 4 0 0 1 0 8H6", "M4 12h16")
+    }
+
+    val penLine: ImageVector by lazy {
+        lucide(
+            "pen-line",
+            "M12 20h9",
+            "M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62" +
+                "l.838-2.872a2 2 0 0 1 .506-.854z",
+        )
+    }
+
+    val stickyNote: ImageVector by lazy {
+        lucide(
+            "sticky-note",
+            "M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z",
+            "M15 3v4a2 2 0 0 0 2 2h4",
+        )
+    }
+
+    val type: ImageVector by lazy {
+        lucide("type", "M12 4v16", "M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2", "M9 20h6")
+    }
+
+    val mousePointer: ImageVector by lazy {
+        lucide(
+            "mouse-pointer-2",
+            "M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435" +
+                "l-1.579 6.126a.5.5 0 0 1-.947.063z",
+        )
+    }
+
+    val messageSquareText: ImageVector by lazy {
+        lucide(
+            "message-square-text",
+            "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
+            "M13 8H7",
+            "M17 12H7",
+        )
+    }
+
     val squareCheck: ImageVector by lazy {
         lucide(
             "square-check",

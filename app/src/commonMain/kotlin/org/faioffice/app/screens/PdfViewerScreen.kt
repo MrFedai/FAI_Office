@@ -87,6 +87,7 @@ import org.faioffice.app.resources.action_open_other_app
 import org.faioffice.app.resources.grid_open
 import org.faioffice.app.resources.info_title
 import org.faioffice.app.resources.info_unknown
+import org.faioffice.app.resources.save_copy_title
 import org.faioffice.app.resources.viewer_doc_info
 import org.faioffice.app.resources.viewer_more
 import org.faioffice.app.resources.viewer_page
@@ -137,6 +138,8 @@ data class ViewerStart(
     val selection: PdfTextSelection? = null,
     // P4.9: the page grid open from the start, as given.
     val pageGrid: PageGridStart? = null,
+    // P4.6: annotation mode open from the start, as given.
+    val annotations: AnnotationStart? = null,
     // P4.7: a form field in edit, the required dialog, the script notice closed.
     val form: FormStart? = null,
 )
@@ -220,7 +223,6 @@ fun PdfViewerScreen(
     // Panels belong to the pages: none over a state card.
     val panel = ui.current?.takeIf { canvas != null }
     val text = rememberViewerText(ready, canvas, start)
-    val form = rememberPdfForm(view, ready, canvas, start?.form)
     val searching = text?.search?.isOpen == true
     // The canvas takes the focus again once a dialog or the search bar closes (page keys and zoom keys work at once).
     LaunchedEffect(canvas, dialog == null, searching) { if (dialog == null && !searching) focus.requestFocus() }
@@ -244,7 +246,23 @@ fun PdfViewerScreen(
             null -> Unit
         }
     }
-    val onTap: (Offset) -> Unit = { point ->
+    // P4.6: annotations and the save flow (PdfAnnotationPanel.kt).
+    val save = rememberDocumentSave(view, model)
+    // The lowest back layer: with unsaved changes back asks first, once panels and dialogs above it are closed.
+    val unsavedLayer = rememberUnsavedLayer(navigator, save)
+    val annotations = rememberViewerAnnotations(ready, canvas, save, start?.annotations)
+    // P4.7: filled fields mark the same save flow changed; a save first ends the field edit (required fields asked).
+    val form = rememberPdfForm(ready, canvas, start?.form, save)
+    val saving: (suspend () -> Unit) -> Unit = { action ->
+        scope.launch { if (form != null) form.save.beforeSave(save = action) else action() }
+    }
+    val saveNow: () -> Unit = { ready?.let { saving { save.save(it.document) } } }
+    val copyName = copyStem(name)
+    val copyTitle = stringResource(Res.string.save_copy_title)
+    val saveCopy: () -> Unit = { ready?.let { saving { save.saveAsCopy(it.document, copyName, copyTitle) } } }
+    var leaving by remember(ref) { mutableStateOf(false) }
+    val onTap: (Offset) -> Unit = tap@{ point ->
+        if (canvas != null && annotationTap(annotations, canvas, point)) return@tap
         text?.selection?.clear()
         val hit = canvas?.pagePointAt(point)
         // P4.7: a form field under the tap takes it before a link.
@@ -258,12 +276,22 @@ fun PdfViewerScreen(
     Box(modifier.fillMaxSize().background(FaiTheme.colors.bg)) {
         Column(
             Modifier.fillMaxSize().onKeyEvent { event ->
-                canvas != null && dialog == null && viewerKey(event, canvas, ui, text, scope, clipboard)
+                canvas != null && dialog == null &&
+                    (
+                        annotationKey(event, annotations, saveNow, scope) ||
+                            viewerKey(event, canvas, ui, text, scope, clipboard)
+                    )
             },
         ) {
-            ViewerBar(view, status, canvas, ui, text, rememberFormMenu(form)) { pageGrid.value = true }
+            val edit = ViewerEdit(annotations, save, saveNow, saveCopy)
+            ViewerBar(view, status, canvas, ui, text, edit, rememberFormMenu(form)) { pageGrid.value = true }
             if (ready?.formType == PdfFormType.XfaWithFallback) ReadOnlyNotice(layout)
             if (form != null) PdfFormNotices(layout, form)
+            if (annotations?.active == true) {
+                AnnotationToolbar(layout, annotations, save, text?.selection, saveNow)
+            } else {
+                SaveNoticeStrip(layout, save)
+            }
             if (text != null && searching && phone) {
                 PdfSearchBar(layout, text.search, { canvas?.currentPage ?: 0 }, text.search::close)
             }
@@ -278,25 +306,46 @@ fun PdfViewerScreen(
                     if (canvas != null) {
                         KeepPosition(view, canvas, position, resumed)
                         // The canvas takes the focus: zoom keys work at once, back keys reach the shell.
+                        val gestures =
+                            annotations?.let { Modifier.annotationGestures(canvas, it, text?.selection, scope) }
                         PdfCanvas(
                             canvas,
-                            Modifier.fillMaxSize().focusRequester(focus),
+                            Modifier.fillMaxSize().focusRequester(focus).then(gestures ?: Modifier),
                             onTap,
                             text?.selection,
                             text?.search,
                         )
                         if (form != null) PdfFormOverlay(layout, navigator, form, canvas)
+                        if (annotations != null) AnnotationLayer(canvas, annotations)
                         if (text != null) ViewerTextOverlays(layout, text, canvas)
+                        if (annotations != null) AnnotationSelectionCard(layout, annotations)
                         if (panel != null && phone) {
                             PanelOf(view, canvas, panel, outline, ui, goTo, follow, Modifier.fillMaxSize())
+                        }
+                        if (annotations?.listOpen == true && phone) {
+                            val open = goToAnnotation(canvas, annotations, phone)
+                            AnnotationListPanel(layout, annotations, open, Modifier.fillMaxSize())
                         }
                     } else {
                         // A region, not a control: it holds the focus so the back keys work before the first Tab.
                         Box(Modifier.fillMaxSize().focusRequester(focus).focusable()) { ViewerStateCard(view, status) }
                     }
                 }
+                if (canvas != null && annotations?.listOpen == true && !phone) {
+                    VerticalHairline()
+                    val side = Modifier.width(FaiSize.sideNav).fillMaxHeight()
+                    AnnotationListPanel(layout, annotations, goToAnnotation(canvas, annotations, phone), side)
+                }
             }
         }
+        // P4.6: after Save or Don't save in the closing question the viewer leaves, once the dialog has gone.
+        LaunchedEffect(leaving, save.asking, save.changed) {
+            if (leaving && !save.asking && !save.changed) unsavedLayer.leave()
+        }
+        if (annotations?.active == true) {
+            BackLayer(navigator) { if (annotations.selected != null) annotations.select(null) else annotations.close() }
+        }
+        if (annotations?.listOpen == true) BackLayer(navigator) { annotations.listOpen = false }
         if (searching) BackLayer(navigator) { text?.search?.close() }
         if (text?.selection?.hasSelection == true) BackLayer(navigator) { text.selection.clear() }
         if (panel != null) BackLayer(navigator) { ui.current = null }
@@ -327,6 +376,29 @@ fun PdfViewerScreen(
         // P4.9: the page grid over the viewer (the canvas below keeps its tile cache for the thumbnails).
         if (pageGrid.value && canvas != null && ready != null) {
             PdfPageGridScreen(view, canvas, ready, { pageGrid.value = false }, start?.pageGrid)
+        }
+        // P4.6: the text of a note or text box, and the unsaved-changes question.
+        annotations?.textRequest?.let { request ->
+            BackLayer(navigator) { annotations.textRequest = null }
+            AnnotationTextDialog(layout, request, { scope.launch { annotations.submitText(it) } }) {
+                annotations.textRequest = null
+            }
+        }
+        if (save.asking && ready != null) {
+            BackLayer(navigator) { save.asking = false }
+            UnsavedChangesDialog(
+                layout,
+                name,
+                save = {
+                    save.asking = false
+                    saving { if (save.save(ready.document)) leaving = true }
+                },
+                discard = {
+                    save.discard()
+                    leaving = true
+                },
+                cancel = { save.asking = false },
+            )
         }
     }
 }
@@ -461,6 +533,7 @@ private fun ViewerBar(
     canvas: PdfViewerState?,
     ui: ViewerUi,
     text: ViewerText?,
+    edit: ViewerEdit,
     formMenu: List<MenuItem>,
     editPages: () -> Unit,
 ) {
@@ -472,6 +545,7 @@ private fun ViewerBar(
     val docInfo = stringResource(Res.string.viewer_doc_info)
     val info = stringResource(Res.string.info_title)
     val gridOpen = stringResource(Res.string.grid_open)
+    val saveItems = saveMenuItems(edit, phone)
     val menu =
         buildList {
             if (view.canOpenOther && readable) add(MenuItem(openOther, FaiIcons.externalLink) { view.openOther() })
@@ -479,10 +553,12 @@ private fun ViewerBar(
                 add(MenuItem(docInfo, FaiIcons.fileText) { ui.dialog.value = ViewerDialog.DocumentInfo })
             }
             add(MenuItem(info, FaiIcons.info) { view.navigator.showInfo() })
-            // P4.7: Reset form, Save a copy… (a fillable form only).
+            // P4.7: Reset form (a fillable form only).
             addAll(formMenu)
             // P4.9: page operations, merge and split.
             if (status is PdfViewStatus.Ready && canvas != null) add(MenuItem(gridOpen, FaiIcons.layoutGrid, editPages))
+            // P4.6: Save and Save as copy.
+            if (status is PdfViewStatus.Ready) addAll(saveItems)
         }
     Column(Modifier.fillMaxWidth().background(colors.surface)) {
         Row(
@@ -508,11 +584,14 @@ private fun ViewerBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(start = FaiSpace.s4),
             )
+            if (edit.save.changed) UnsavedMark()
             if (canvas != null) {
                 PageIndicator(canvas.currentPage + 1, canvas.pageCount, target) {
                     ui.dialog.value = ViewerDialog.GoToPage
                 }
             }
+            // P4.6: on a phone the name keeps its room; Annotate is then in the more menu.
+            if (!phone) edit.annotations?.let { AnnotateButton(it, target) }
             // P4.5: opens and closes the search bar once the pages show (Ctrl+F opens it too).
             val searchOpen = text?.search?.isOpen == true
             IconButton(FaiIcons.search, stringResource(Res.string.viewer_search), target, searchOpen, text != null) {

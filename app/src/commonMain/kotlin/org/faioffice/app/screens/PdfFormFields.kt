@@ -62,7 +62,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.launch
-import org.faioffice.app.pdf.FormNotice
+import org.faioffice.app.pdf.PdfDocumentSave
 import org.faioffice.app.pdf.PdfFormSave
 import org.faioffice.app.pdf.PdfFormState
 import org.faioffice.app.pdf.PdfPagePoint
@@ -73,17 +73,11 @@ import org.faioffice.app.resources.action_cancel
 import org.faioffice.app.resources.action_close
 import org.faioffice.app.resources.form_field
 import org.faioffice.app.resources.form_field_required
-import org.faioffice.app.resources.form_name_filled
-import org.faioffice.app.resources.form_no_saving
 import org.faioffice.app.resources.form_options
 import org.faioffice.app.resources.form_required_body
 import org.faioffice.app.resources.form_required_save
 import org.faioffice.app.resources.form_required_title
 import org.faioffice.app.resources.form_reset
-import org.faioffice.app.resources.form_save_copy
-import org.faioffice.app.resources.form_save_failed
-import org.faioffice.app.resources.form_save_title
-import org.faioffice.app.resources.form_saved
 import org.faioffice.app.resources.form_scripts
 import org.faioffice.app.shell.BackLayer
 import org.faioffice.app.shell.FaiIcon
@@ -118,59 +112,41 @@ data class FormStart(
     val scriptsNoticeClosed: Boolean = false,
 )
 
-/** The form of the viewer (P4.7): its state, "Save a copy" and the file's name for the copy. */
+/**
+ * The form of the viewer (P4.7). Its changes mark the viewer's save flow changed ([PdfDocumentSave], P4.6): Save,
+ * Save as copy and the question on close write the filled fields too, each through [save] first.
+ */
 internal class PdfFormUi(
     val state: PdfFormState,
-    val save: PdfFormSave,
-    private val name: String,
 ) {
+    val save = PdfFormSave(state)
+
     /** A tap on the page: a fillable field there takes it (true); elsewhere the field in edit is left. */
     fun tap(point: PdfPagePoint?): Boolean {
         val field = point?.let(state::fieldAt)
         if (field == null) state.focus(null) else state.tap(field)
         return field != null
     }
-
-    /** "Save a copy…": asks first when required fields are empty, unless [anyway]. */
-    suspend fun saveCopy(
-        stemOf: (String) -> String,
-        title: String,
-        anyway: Boolean = false,
-    ) {
-        state.focus(null)
-        state.settled()
-        val missing = state.form.missingRequired
-        if (missing.isNotEmpty() && !anyway) {
-            state.requiredWarning = missing
-            return
-        }
-        state.requiredWarning = null
-        if (save.saveCopy(stemOf(name.removeSuffix(PDF_SUFFIX).removeSuffix(PDF_SUFFIX_UPPER)), title)) state.load()
-    }
-
-    private companion object {
-        const val PDF_SUFFIX = ".pdf"
-        const val PDF_SUFFIX_UPPER = ".PDF"
-    }
 }
 
 /** The form of [ready]'s document when it is an AcroForm the engine fills; null otherwise (XFA, no form, Web). */
 @Composable
 internal fun rememberPdfForm(
-    view: ViewerScope,
     ready: PdfViewStatus.Ready?,
     canvas: PdfViewerState?,
     start: FormStart?,
+    save: PdfDocumentSave,
 ): PdfFormUi? {
     val filling = ready?.document as? PdfFormFilling
     if (ready == null || canvas == null || filling == null || ready.formType != PdfFormType.AcroForm) return null
     val scope = rememberCoroutineScope()
     val ui =
-        remember(filling, canvas) {
+        remember(filling, canvas, save) {
             PdfFormUi(
-                PdfFormState(filling, scope, canvas::redrawPages),
-                PdfFormSave(ready.document, view.files.actions.pdfPages),
-                view.name,
+                PdfFormState(filling, scope) { pages ->
+                    canvas.redrawPages(pages)
+                    save.markChanged()
+                },
             )
         }
     LaunchedEffect(ui) {
@@ -189,27 +165,17 @@ internal fun rememberPdfForm(
     return ui
 }
 
-/** The viewer's more-menu entries for a fillable form: Reset form and Save a copy…. */
+/** The viewer's more-menu entry for a fillable form: Reset form (saving is the viewer's Save / Save as copy). */
 @Composable
 internal fun rememberFormMenu(form: PdfFormUi?): List<MenuItem> {
     if (form == null || !form.state.fillable) return emptyList()
-    val scope = rememberCoroutineScope()
     val reset = stringResource(Res.string.form_reset)
-    val saveCopy = stringResource(Res.string.form_save_copy)
-    val title = stringResource(Res.string.form_save_title)
-    val filled = stringResource(Res.string.form_name_filled, NAME_SLOT)
-    val stemOf = { name: String -> filled.replace(NAME_SLOT, name) }
-    return listOf(
-        MenuItem(reset, FaiIcons.undo) { form.state.reset() },
-        MenuItem(saveCopy, FaiIcons.save) { scope.launch { form.saveCopy(stemOf, title) } },
-    )
+    return listOf(MenuItem(reset, FaiIcons.undo) { form.state.reset() })
 }
 
-private const val NAME_SLOT = "\u0000"
-
 /**
- * Strips under the viewer bar (as the read-only notice): the script notice once for a form with JavaScript (never
- * run), and the result of "Save a copy". Each closes with ✕.
+ * The strip under the viewer bar (as the read-only notice): the script notice once for a form with JavaScript (never
+ * run); it closes with ✕. What a save did shows in the save flow's strip (P4.6).
  */
 @Composable
 internal fun PdfFormNotices(
@@ -220,26 +186,6 @@ internal fun PdfFormNotices(
     if (form.state.showScriptsNotice) {
         FormStrip(layout, FaiIcons.info, colors.text2, stringResource(Res.string.form_scripts)) {
             form.state.scriptsNoticeClosed = true
-        }
-    }
-    when (val notice = form.save.notice) {
-        is FormNotice.Saved -> {
-            val text = stringResource(Res.string.form_saved, notice.name)
-            FormStrip(layout, FaiIcons.circleCheck, colors.pos, text) { form.save.notice = null }
-        }
-
-        FormNotice.SaveFailed -> {
-            val text = stringResource(Res.string.form_save_failed)
-            FormStrip(layout, FaiIcons.circleAlert, colors.neg, text) { form.save.notice = null }
-        }
-
-        FormNotice.NoSaving -> {
-            val text = stringResource(Res.string.form_no_saving)
-            FormStrip(layout, FaiIcons.triangleAlert, colors.warn, text) { form.save.notice = null }
-        }
-
-        null -> {
-            Unit
         }
     }
 }
@@ -569,9 +515,7 @@ internal fun PdfFormDialogs(
     val names = form.state.requiredWarning ?: return
     val scope = rememberCoroutineScope()
     val colors = FaiTheme.colors
-    val title = stringResource(Res.string.form_save_title)
-    val filled = stringResource(Res.string.form_name_filled, NAME_SLOT)
-    val close = { form.state.requiredWarning = null }
+    val close = form.save::cancel
     BackLayer(navigator, close)
     ViewerDialogFrame(
         layout,
@@ -580,7 +524,7 @@ internal fun PdfFormDialogs(
         actions = {
             SecondaryButton(stringResource(Res.string.action_cancel), null, layout.controlHeight, close)
             PrimaryButton(stringResource(Res.string.form_required_save), FaiIcons.save, layout.controlHeight) {
-                scope.launch { form.saveCopy({ filled.replace(NAME_SLOT, it) }, title, anyway = true) }
+                scope.launch { form.save.saveAnyway() }
             }
         },
     ) {

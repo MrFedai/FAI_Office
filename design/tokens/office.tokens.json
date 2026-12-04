@@ -28,7 +28,13 @@
       "filePdf": "#F4707C",
       "fileArchive": "#D6A65C",
       "fileConverter": "violet",
-      "fileImage": "#E07FD0"
+      "fileImage": "#E07FD0",
+      "annotYellow": "#FFD43B",
+      "annotGreen": "#51CF66",
+      "annotBlue": "#339AF0",
+      "annotRed": "#F03E3E",
+      "annotViolet": "#845EF7",
+      "annotBlack": "#212529"
     },
     "light": {
       "pos": "#0B7A50",
@@ -42,7 +48,13 @@
       "filePdf": "#BD2440",
       "fileArchive": "#855A12",
       "fileConverter": "violet",
-      "fileImage": "#9C2C86"
+      "fileImage": "#9C2C86",
+      "annotYellow": "#FFD43B",
+      "annotGreen": "#51CF66",
+      "annotBlue": "#339AF0",
+      "annotRed": "#F03E3E",
+      "annotViolet": "#845EF7",
+      "annotBlack": "#212529"
     }
   },
   "contrast": {
@@ -56,7 +68,10 @@
       "primary": "fill of the primary button and the focus ring; text on it is onPrimary",
       "brand": "logo mark only (TEMEL 2: brand colour is never a text colour)",
       "border": "lines", "border2": "lines",
-      "primarySoft": "tint behind selected items", "violetSoft": "tint behind converter items"
+      "primarySoft": "tint behind selected items", "violetSoft": "tint behind converter items",
+      "annotYellow": "PDF annotation palette (P4.6): colours written into the document, the same in both themes",
+      "annotGreen": "annotation palette", "annotBlue": "annotation palette", "annotRed": "annotation palette",
+      "annotViolet": "annotation palette", "annotBlack": "annotation palette"
     }
   },
   "typeStyle": {

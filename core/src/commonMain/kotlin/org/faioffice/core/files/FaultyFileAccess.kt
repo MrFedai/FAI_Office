@@ -4,6 +4,7 @@
 package org.faioffice.core.files
 
 /**
+ * Fault injection for safe save tests, beside [InMemoryFileAccess] so the engines' save tests (PDF P4.6) use it too.
  * Wraps any [FileAccess] (the in-memory fake, real desktop files) and fails chosen operations: [faults] is asked
  * before every call and before every chunk read or written and every flush. With [atomicReplace] false it behaves
  * like an Android content URI provider (no atomic replace; safe save takes the backup path); with [writable] false
